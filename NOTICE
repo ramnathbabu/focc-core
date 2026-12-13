@@ -1,0 +1,5 @@
+focc-core
+Copyright 2026 The focc-core authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+Third-party dependencies are used under their own licences; core/requirements.lock lists the exact versions.

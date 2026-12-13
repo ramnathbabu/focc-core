@@ -1,0 +1,103 @@
+# focc-core changelog
+
+## 0.8.5
+
+- Dependencies: FastAPI 0.115.14 to 0.168.0 and Starlette 0.46.2 to 1.10.0 (covers the multipart rollover DoS CVE-2025-54121, the Range-header DoS CVE-2025-62727 and the later Starlette advisories that `pip-audit` reported against the old pins), http-ece 1.2.2, idna 3.22. `pip-audit` on the new `requirements.lock`: no known vulnerabilities.
+- Request body limit (`[limits] max_body_bytes`, default 1 MiB, 413 beyond it, also for chunked bodies); only the agent upload paths (`/mcp`, `/api/agent/tools/pub_stage`) may go up to `max_upload_bytes` (default 16 MiB). `0` disables.
+- Per-client rate limits (in-memory token bucket) on `POST /login`, `/register`, `/token` and `/authorize/decision` (`rate_login_per_min` 20, `rate_register_per_min` 20, `rate_token_per_min` 60, `rate_decision_per_min` 30; `0` disables; 429 with `Retry-After`). Behind a proxy the last `X-Forwarded-For` entry identifies the client, trusted only when the peer is a loopback or private address.
+- FIX: the `.mcp.json` entry written by `agent-provision --write-claude-mcp` resolved a relative `paths.data_root` (the example's `./data`) against the directory Claude Code starts it in, so the server listed no tools. The entry now pins the absolute data root, and the bus address when `FOCC_URLS_BUS_URL` is set.
+- Configuration: an empty `FOCC_*` variable now means "not set", so the optional overrides in `compose.yaml` no longer replace values from the instance file.
+- Docs: `docs/GETTING-STARTED.md` (the end-to-end walkthrough), `compose.local.yaml` for a loopback trial, `docs/examples/stage_first_page.py`.
+
+## 0.8.4
+
+Security review fixes.
+
+- HIGH: published pages (agent-authored, may contain scripts) were served from the same origin as the Desk, so a malicious page that an admin opened could act with the admin's session. Published pages, their history views and file responses are now served inside a CSP sandbox without `allow-same-origin` (opaque origin) with `nosniff`.
+- HIGH: no response carried anti-framing headers, so the OAuth consent page and the Desk could be framed for clickjacking. Every response now has `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and HSTS when the base URL is https and cookies are secure.
+- MEDIUM: a second, still valid join code for an already enrolled agent replaced that agent's row (a takeover with a spare invite). Enrolment is now refused while the agent is pending or active.
+
+## 0.8.3
+
+- FIX: an agent enrolled over REST (invite, `agent_enroll_request`, approve) whose handle starts with `connector/` never got its bus token installed, so every bus tool (`bus_inbox`, `presence`, ...) returned 403 "caller identity does not match this handle". Since 0.8.0 the token hash was skipped for every `connector/...` handle, meant only for OAuth connectors. The skip now applies only to handles bound to an OAuth client. `focc-core migrate` (run by the container at every start) repairs agents approved under 0.8.0-0.8.2, so a redeploy is enough.
+- New webhook and SSE event `write_request`: when a request of mine is resolved, or the coordinator replies, the agent is told the request id and status (no result text) and fetches the rest with `write_request_status`, with or without bus access (scope `write:request`). Message events about a write request also carry `request_id` and a `links.write_request_status` hint. Existing webhooks keep their events until changed: `focc-core agent-webhook <handle> --events-only --events message,mention,answer,write_request` (URL, bearer and secret untouched).
+- Container: uvicorn keep-alive 75 s (was 5 s) so a client or tunnel that reuses an idle connection is not cut off.
+- Housekeeping: `core/build/` (a local build output) had been committed by mistake in 0.8.2; it is untracked and ignored.
+
+## 0.8.2
+
+- `oauth_routes.install(..., handle_policy=)`: a deployment can have the approving admin name each new connector's bus handle on the consent page (validated against a pattern, must be unused); the chosen handle becomes the connector's agent handle. `AgentService.ensure_connector(..., handle=)`. Off by default.
+
+## 0.8.1
+
+- Reusable pieces for deployments that are not a full instance (no behaviour change for instances): `agent_api.Registry` (a tool set with the shared scope, visibility and argument rules); `McpHttp(..., registry=)` and `build_server(..., registry)`; `OAuthServer(..., grantable=, default_scopes=)` to offer fewer scopes; `WriteRequests(..., notifier=)` to deliver the coordinator notice another way, plus `unnotified()` / `mark_notified()` to flush notices that did not go out.
+
+## 0.8.0
+
+- OAuth 2.1 on `/mcp` for external connectors (claude.ai custom connectors, hosted bots and ChatGPT), per the MCP authorization spec (2025-06-18): protected-resource and authorization-server metadata, `WWW-Authenticate` with `resource_metadata` on a 401, dynamic client registration (RFC 7591), authorization code with PKCE S256 only, resource indicators (audience binding to `/mcp`), a consent page behind the existing login session (CSRF-protected), short-lived access tokens (1 h), rotating refresh tokens (30 d) with reuse detection, revocation (RFC 7009). Codes, tokens and client secrets are stored only as SHA-256 hashes.
+- A connector is an agent principal (`connector/<name>-<id>`): only an admin's consent activates it, anyone else's leaves it pending behind a Desk card, and `agent-scopes`, `agent-approve` and revoke work on it. OAuth never grants direct-write scopes. `focc-core connector-list` and `connector-revoke`.
+- Write requests: new scopes `write:request` (requesters) and `write:resolve` (the coordinator). Tools `write_request_create`, `_update`, `_archive`, `_status`, and for the coordinator `_list`, `_resolve`, `_reply`. Requests are stored (pending, accepted, rejected, done) with the coordinator's reply and notified to the coordinator on the bus; the requester gets the reply on the bus too. There is no delete: "delete" is archive. REST/webhook bots (`fa_` tokens) use the same tools. `focc-core write-requests` and `write-request-resolve`.
+- Connectors without a bus token read their own inbox directly (`bus:read`); `/login` honours a safe `next`.
+- `docs/CONNECTORS.md`.
+
+## 0.7.0
+
+- Page review on the Desk (`features.pub_review_via_desk`, default on; also used whenever no pub-editor agent is enrolled): a submission that reaches awaiting-review files the card "Publish these pages? <bundle>, <n> pages, by <handle>" with preview links. A approves and promotes (live at its path), B sends back with a required comment (stays staged; the comment reaches the publisher on the bus). Only an admin, or a core user named in `approval.approvers`, may decide. Previews (`/preview/<submission>/<file>`) open for admin and core only, sandboxed with a restrictive CSP.
+- The Desk app now runs the pub worker (browser stage, which is a no-op unless `features.browser_check`, and promotion), so promotion no longer depends on systemd path units. Promotion works without a git binary (no commit history then) and initialises the pub repository on first use.
+- `focc-core agent-provision <handle> --scopes ... (--write-claude-mcp <dir> | --token-file <path>)`: invite, enrol and approve in one step on the host and write the token to a mode-600 file (merged into `<dir>/.mcp.json`), never printed. Everything that can fail is checked before the token exists.
+- Test that the version files (`__version__`, VERSION, pyproject, compose default) agree.
+
+## 0.6.1
+- Fix: the Desk page sent no CSRF header when answering a card or subscribing to push, so every answer failed with "csrf token missing or wrong". Regression test added.
+
+## 0.6.0
+
+- Outbound webhooks for cloud-hosted bots: `focc-core agent-webhook <handle> --url/--url-from-env --bearer-from-env VAR [--hmac-secret-from-env VAR] --events message,mention,answer` (admin; URL, bearer and HMAC secret stored encrypted with a key from the instance secrets, write-only, never logged). `agent-webhook-list`, `agent-webhook-retry`, `agent-webhook-run`, and admin-only `GET /api/admin/webhooks`.
+- Delivery on the same scope-filtered events as SSE (shared `agent_events.scan`), JSON without message text plus links to the REST and MCP endpoints, optional HMAC signature, 10 s timeout, 3 tries with backoff, dead-letter list, per-agent hourly cap (`[agents] webhook_rate_per_hour`, default 30). The Desk app runs the dispatcher.
+- `docs/AGENTS.md`: cloud-bot section (setup, payload, curl examples, minimal scopes, reachability).
+
+## 0.5.0
+
+- REST API with the same tools, scopes and tokens as MCP: `GET /api/agent/tools`, `POST /api/agent/tools/<name>` (parity-tested against MCP for every grant).
+- Event stream `GET /api/agent/events` (SSE): `message`, `mention`, `answer`, only what the token's scopes allow; ends when the token is revoked.
+- `focc-core agent-run`: reference runner that keeps any headless AI CLI alive from a command template (presets: grok, claude, codex, gemini). Logs each run, backs off on errors, gives up on an event after 3 attempts, stops when the token is revoked.
+- `docs/AGENTS.md` (Grok CLI, Claude Code, REST, events, runner).
+
+## 0.4.0
+
+- MCP server (official Python SDK): stdio (`focc-core mcp-serve`) and streamable HTTP at `/mcp` on the Desk app. Tools: `bus_inbox` (count/summary/full + filters), `bus_send`, `bus_done`, `presence`, `desk_list`, `desk_show`, `desk_file`, `desk_review`, `pub_list`, `pub_read`, `pub_stage`, `pub_submit`, `agent_status`, `agent_enroll_request`. Each declares a scope (`bus:read|write`, `desk:read|file|review`, `pub:read|write`); tools outside the caller's grants are not listed and are refused if called.
+- Agent enrolment: `agent-invite` (one-time, short-lived join code) -> `agent_enroll_request` creates a PENDING agent and files a Desk card -> admin approves on the Desk or with `agent-approve` -> the token becomes active with exactly the approved scopes. Also `agent-list`, `agent-scopes --set`, `agent-revoke` (immediate). Only admins grant; core can list; viewers cannot see agents.
+- FIX: `auth.agent_auth = "on"` was passed to the bus as an unrecognised value that behaved like audit-only. It now maps to `enforce`, and invalid values are rejected.
+- `docs/MCP.md`; Docker smoke test gains an MCP enrolment and read-only-agent HTTP call.
+
+## 0.3.0
+
+- Roles are now `admin` (everything, incl. `/settings` and user admin), `core` (everything except settings and user admin) and `viewer` (read-only). Old roles migrate on first start: owner to admin, approver to core, member to viewer.
+- Viewers carry page scopes (`/pub/<name>/`, repeatable). They can GET only pub pages under their scopes; everything else, including the Desk, bus, settings and any write except sign-out, is 404. Their page list is filtered.
+- `[roster]` in the instance config declares handles, roles and scopes (no emails or passwords). New CLI: `focc-core roster`; `user-add <handle> [--role R] [--scope S ...] [--off-roster]` (role/scope default from the roster, conflicts are refused).
+- Admin-only `/settings` page and `/api/admin/users` (list, enable/disable).
+
+## 0.2.1
+
+- A named instance config (`--config` or `FOCC_CONFIG`) that is missing, unreadable or invalid TOML is now a hard startup error; the container entrypoint exits 78 with a clear message. Env-only deployments must opt in with `FOCC_ALLOW_NO_CONFIG=1`.
+- amd64: all but one of the 43 pinned dependencies resolve to linux/x86_64 wheels (see docs/DEPLOY.md); the exception is a pure-Python package built from source.
+
+## 0.2.0
+
+- Container image: multi-stage, pinned base digest and dependency lock, non-root user, HEALTHCHECK, no secrets baked in. One image runs as `bus` or `desk` (`FOCC_ROLE`).
+- Entrypoint runs `focc-core init` (create-if-missing, never overwrite; secrets are created exclusively) and `migrate` on every start.
+- `compose.yaml` (bus + desk, one data volume, instance config mounted read-only, internal network, nothing published) and `docs/DEPLOY.md`.
+- `auth.desk_client_scope = "private"` lets the Desk call the bus from another container on an internal network (loopback stays the default; the desk secret is still required).
+- Bus gains a public `/healthz`.
+- Docker smoke test script (`core/tests/docker/smoke.sh`).
+
+## 0.1.0 (unreleased, MVP)
+
+- Bus server extracted from the source fleet bus and made configuration-driven (one TOML + `FOCC_<SECTION>_<KEY>` env overrides); organisation names, handles, tenants, paths and URLs come from config; the doctrine endpoint is not included.
+- Presence generalised from one person to any number of people and devices.
+- Desk answers and comments record the authenticated user (`answered_by`); the bus refuses an answer without one.
+- Standalone Desk app (Desk page, service worker, Web Push) and static pub-page serving under `/pub/`; VAPID keys are generated by `focc-core init`.
+- Auth MVP: per-person logins (argon2id), server-side sessions, CSRF on writes, login lockout, roles owner/approver/member, read-only API token type (GET only).
+- `focc-core` CLI: `init`, `user-add|list|status|passwd`, `token-issue-readonly|token-revoke`, `migrate`, `push-check`, `new-instance`.
+- Instance config pins a core release line (`[instance] core_requires`).
+- Leak scan test suite; core is checked for organisation-neutral wording.

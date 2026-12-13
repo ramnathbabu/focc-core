@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Desk — __ORG__</title>
+<link rel="manifest" href="/desk-manifest.webmanifest" crossorigin="use-credentials">
+<meta name="theme-color" content="#5a54e8">
+<link rel="icon" type="image/png" href="/desk-icon-192.png">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#f8f9fa;--card:#ffffff;--border:#d0d7de;--green:#1a7f37;--green-dim:#d1f0d9;
+  --orange:#b35900;--red:#cf222e;--text:#1f2328;--text-dim:#57606a;--blue:#0969da;
+  --purple:#8250df;--accent:#5a54e8;--amber:#bf8700;--amber-bg:rgba(191,135,0,.10);
+  --red-bg:rgba(207,34,46,.08);--green-bg:rgba(26,127,55,.10);--accent-bg:rgba(90,84,232,.10);
+}
+[data-theme="dark"]{
+  --bg:#0d1117;--card:#161b22;--border:#30363d;--green:#3fb950;--green-dim:#1a4229;
+  --orange:#d29922;--red:#f85149;--text:#f0f6fc;--text-dim:#8b949e;--blue:#58a6ff;
+  --purple:#bc8cff;--accent:#818cf8;--amber:#e3b341;--amber-bg:rgba(227,179,65,.12);
+  --red-bg:rgba(248,81,73,.12);--green-bg:rgba(63,185,80,.14);--accent-bg:rgba(129,140,248,.16);
+}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--text);font-family:'Inter',system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:15px;line-height:1.5;overflow-wrap:anywhere}
+a{color:var(--blue)}
+#v2-nav{background:var(--card);border-bottom:1px solid var(--border);padding:6px 20px;display:flex;gap:20px;align-items:center;flex-wrap:wrap}
+#v2-nav a{font-size:12.5px;color:var(--text-dim);font-weight:500;text-decoration:none;letter-spacing:.03em}
+#v2-nav a:hover{color:var(--text)}
+#v2-nav a.active{color:var(--accent);border-bottom:2px solid var(--accent);padding-bottom:3px}
+#v2-nav .nav-spacer{flex:1}
+#v2-nav .nav-toggle{background:none;border:1px solid var(--border);color:var(--text);padding:3px 9px;border-radius:6px;cursor:pointer;font-size:13px;line-height:1.5}
+@media (max-width:760px){#v2-nav{gap:10px 14px;padding:8px 12px}#v2-nav a{font-size:13px;padding:4px 0}#v2-nav .nav-spacer{flex-basis:100%;height:0}#v2-nav .nav-toggle{min-height:40px;min-width:40px}}
+#wrap{max-width:760px;margin:0 auto;padding:12px 14px 40px}
+#head h1{font-size:16px;font-weight:600}
+#head .why{font-size:12.5px;color:var(--text-dim);margin-top:2px}
+#nudge{display:none;margin:8px 0;padding:6px 10px;border:1px solid var(--accent);background:var(--accent-bg);border-radius:8px;font-size:13px}
+#nudge.show{display:block}
+#nudge button{background:none;border:none;color:var(--accent);text-decoration:underline;cursor:pointer;font:inherit}
+#filters{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:10px 0;font-size:13px;color:var(--text-dim)}
+#filters select{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:6px;padding:3px 6px;max-width:100%}
+#filters label{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 14px 12px}
+.card.disagree{border:2px solid var(--amber)}
+.badges{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
+.b{font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid var(--border);color:var(--text-dim);background:var(--bg)}
+.b.blk{color:var(--red);border-color:var(--red);background:var(--red-bg)}
+.b.date{color:var(--amber);border-color:var(--amber);background:var(--amber-bg)}
+.b.agent{color:var(--text);font-weight:500}
+.b.irr{color:var(--red);border-color:var(--red)}
+.b.rev{color:var(--green);border-color:var(--green);background:var(--green-bg)}
+.b.due{color:var(--amber);border-color:var(--amber);background:var(--amber-bg)}
+.b.ven{color:var(--accent);border-color:var(--accent);background:var(--accent-bg)}
+h2.title{font-size:19px;line-height:1.3;margin-bottom:10px}
+.lbl{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--text-dim);margin:12px 0 4px}
+.eist{font-size:17px;line-height:1.5}
+details{margin-top:6px;font-size:13px;color:var(--text-dim)}
+details summary{cursor:pointer;color:var(--text-dim)}
+details .inner{margin-top:4px;white-space:pre-wrap}
+details ul{margin:4px 0 0 18px}
+.opts{display:flex;flex-direction:column;gap:8px}
+.opt{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:8px;padding:9px 10px;cursor:pointer;background:var(--bg)}
+.opt:has(input:checked){border-color:var(--accent);background:var(--accent-bg)}
+.opt input{margin-top:5px;flex-shrink:0;width:17px;height:17px}
+.opt .ot{flex:1;min-width:0}
+.opt .ol{font-weight:600}
+.opt .oe{font-size:14px}
+.opt .ox{font-size:12.5px;color:var(--text-dim);margin-top:2px}
+.mk{display:inline-block;font-size:10.5px;font-weight:700;padding:0 6px;border-radius:4px;margin-left:5px;vertical-align:1px}
+.mk.agent{background:var(--green-bg);color:var(--green)}
+.mk.cos{background:var(--accent-bg);color:var(--accent)}
+#head .hrow{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}
+#head .hrow .btn.sm{flex-shrink:0;font-size:13px;padding:5px 10px;min-height:34px}
+.sid{font-size:12px;font-weight:500;color:var(--text-dim);font-family:ui-monospace,monospace}
+#h1 .sub{display:block;margin-top:1px}
+#h1 .kb{font-size:12.5px;font-weight:400;color:var(--text-dim)}
+.checked{font-size:12.5px;margin-top:3px;color:var(--text-dim)}
+.checked.amber{color:var(--amber);font-weight:600}
+.checked.red{color:var(--red);font-weight:600}
+#pager{display:none;gap:8px;margin:6px 0 10px;align-items:center}
+#pager .btn{min-height:38px;padding:6px 14px}
+.ack{font-size:14px;padding:8px 10px;border-radius:8px;border:1px solid var(--border)}
+.ack.ok{color:var(--green);border-color:var(--green);background:var(--green-bg)}
+.ack.wait{color:var(--amber);border-color:var(--amber);background:var(--amber-bg)}
+.ack.sm{font-size:11.5px;padding:1px 8px;border-radius:999px;white-space:nowrap}
+.lst .lbl{margin-top:16px}
+.row{display:flex;flex-wrap:wrap;gap:4px 7px;align-items:center;width:100%;text-align:left;font:inherit;font-size:13.5px;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-top:6px;cursor:pointer}
+.row:hover{border-color:var(--accent)}
+.row .rn{font-weight:700;min-width:26px;color:var(--text-dim)}
+.row .rp{font-size:12px;font-weight:700;color:var(--accent)}
+.row .rt{flex:1 1 100%;order:9;font-weight:500}
+.hint{font-size:12.5px;color:var(--text-dim);margin-top:14px}
+.empty.sm{padding:10px 0;font-size:14px;text-align:left}
+textarea#other-text{display:block;width:100%;margin-top:6px;font:inherit;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:6px;padding:6px 8px;resize:vertical;min-height:92px;overflow:hidden}
+.why-rec{font-size:14px}
+.cosbox{border:1px solid var(--border);border-radius:8px;padding:8px 10px;background:var(--bg);font-size:14px}
+.chip{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 9px;border-radius:999px;margin-right:6px;border:1px solid var(--border)}
+.chip.agree{color:var(--green);border-color:var(--green);background:var(--green-bg)}
+.chip.caveat,.chip.cant-verify{color:var(--amber);border-color:var(--amber);background:var(--amber-bg)}
+.chip.disagree{color:var(--red);border-color:var(--red);background:var(--red-bg)}
+textarea#comment{width:100%;min-height:64px;font:inherit;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:6px;padding:7px 9px;resize:vertical}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+button.btn{font:inherit;font-size:14px;padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--text);cursor:pointer;min-height:40px}
+button.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button.btn:disabled{opacity:.5;cursor:wait}
+#deferrow{display:none;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+#deferrow.show{display:flex}
+#deferrow input{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:6px;padding:6px}
+.empty{text-align:center;padding:48px 12px;color:var(--text-dim);font-size:17px}
+#presence{margin:8px 0 4px;padding:8px 10px;background:var(--card);border:1px solid var(--border);border-radius:10px}
+#presence .prow{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+#presence .pg{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}
+#presence .pl{font-size:11.5px;font-weight:600;color:var(--text-dim);text-transform:uppercase;letter-spacing:.04em;margin-right:2px}
+#presence button{font:inherit;font-size:13px;color:var(--text);background:var(--bg);border:1px solid var(--border);border-radius:999px;padding:5px 12px;min-height:34px;cursor:pointer}
+#presence button.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+[data-theme="dark"] #presence button.on{color:#0d1117}
+#presence button:disabled{opacity:.6;cursor:wait}
+#presence .pwhen{font-size:12px;color:var(--text-dim);margin-top:5px}
+#presence .pwhen.stale{color:var(--amber)}
+@media (max-width:760px){#presence button{min-height:40px}}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:9px 16px;border-radius:8px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:92vw;z-index:500}
+#toast.show{opacity:1}
+#toast.err{background:var(--red);color:#fff}
+.err-inline{color:var(--red);font-size:13px;margin-top:6px}
+#v2-footer{text-align:center;font-size:11.5px;color:var(--text-dim);margin:24px 0 12px}
+</style>
+<script>
+(function(){
+  function ls(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }
+  var sysDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  var pref = ls('foccv2.pref.theme'), t;
+  if (pref === 'light' || pref === 'dark') t = pref;
+  else if (pref === 'system') t = sysDark ? 'dark' : 'light';
+  else t = ls('v2_theme') || (sysDark ? 'dark' : 'light');
+  document.documentElement.setAttribute('data-theme', t);
+})();
+</script>
+</head>
+<body>
+<!-- ZOOM-NAV:BEGIN (generated by builders/_nav.py sync_static_navs — do not edit) -->
+<style id="zoom-nav-css">
+/* zero-specificity base so pages whose own CSS has no .nav rules (e.g. Matrix) still render it; page CSS wins */
+:where(.nav.zoom, .nav.subnav) { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem 1.2rem;
+  padding:.5rem 1.5rem; background:var(--surface,var(--card,transparent)); border-bottom:1px solid var(--border,#ccc); }
+:where(.nav.zoom a, .nav.subnav a) { color:var(--muted,var(--text-dim,#57606a)); text-decoration:none; font-weight:500; }
+:where(.nav.zoom a:hover, .nav.subnav a:hover) { color:var(--text,inherit); }
+:where(.nav .nav-spacer) { flex:1; }
+:where(.nav .nav-toggle) { background:none; border:1px solid var(--border,#ccc); color:var(--text,inherit);
+  border-radius:6px; padding:2px 8px; cursor:pointer; }
+.nav.zoom a.lv { font-size:.84rem; font-weight:600; }
+.nav.zoom a.lv.active { color:var(--accent,#5a54e8); border-bottom:2px solid var(--accent,#5a54e8); padding-bottom:.25rem; }
+.nav.subnav { padding-top:.3rem; padding-bottom:.3rem; background:var(--surface2,var(--bg,transparent)); font-size:.78rem; }
+.nav.subnav a { font-size:.78rem; }
+#v2-subnav { display:flex; flex-wrap:wrap; align-items:center; gap:.3rem 1.2rem; padding:.3rem 20px;
+  border-bottom:1px solid var(--border,#ccc); }
+#v2-subnav a { font-size:.78rem; color:var(--muted,var(--text-dim,#666)); text-decoration:none; }
+#v2-subnav a.active { color:var(--accent,#5a54e8); border-bottom:2px solid var(--accent,#5a54e8); }
+.zoom-all { position:relative; font-size:.78rem; }
+.zoom-all > summary { cursor:pointer; color:var(--muted,var(--text-dim,#666)); list-style:none; padding:2px 8px;
+  border:1px solid var(--border,#ccc); border-radius:6px; }
+.zoom-all > summary::-webkit-details-marker { display:none; }
+.zoom-all[open] > summary { color:var(--text,inherit); }
+.zoom-all .zoom-panel { position:absolute; right:0; top:2rem; z-index:50; display:grid; gap:.9rem 1.6rem;
+  grid-template-columns:repeat(5,minmax(9rem,1fr)); background:var(--surface,var(--card,#fff));
+  border:1px solid var(--border,#ccc); border-radius:10px; padding:.9rem 1.1rem; min-width:46rem;
+  box-shadow:0 8px 24px rgba(0,0,0,.18); }
+.zoom-all .zoom-panel h4 { margin:0 0 .3rem; font-size:.72rem; text-transform:uppercase; letter-spacing:.05em;
+  color:var(--muted,var(--text-dim,#666)); }
+.zoom-all .zoom-panel a { display:block; padding:.12rem 0; font-size:.8rem; }
+.zoom-all .zoom-panel .zoom-more { grid-column:1/-1; border-top:1px solid var(--border,#ccc); padding-top:.7rem; }
+.zoom-all .zoom-panel .zoom-more .mp { display:grid; grid-template-columns:repeat(auto-fill,minmax(15rem,1fr)); gap:.1rem 1.6rem; }
+.zoom-all .zoom-panel .zoom-more a { padding:.18rem 0; }
+.zoom-all .zoom-panel .zoom-more small { display:block; color:var(--muted,var(--text-dim,#666)); font-size:.72rem; font-weight:400; }
+@media (max-width:760px) { .nav.zoom, #v2-nav.zoom { position:relative; } .zoom-all { position:static; }
+  .zoom-all .zoom-panel { grid-template-columns:repeat(2,1fr); min-width:0; width:auto; left:.5rem; right:.5rem;
+  top:100%; max-height:75vh; overflow-y:auto; } }
+</style>
+<nav id="v2-nav" class="zoom">
+  <a href="/desk" class="lv active">Desk</a>
+  <a href="/pub/" class="lv">Pages</a>
+  <span class="nav-spacer"></span>
+  <span id="whoami" class="lv"></span>
+  <form method="post" action="/logout" style="display:inline"><button class="nav-toggle" type="submit">Sign out</button></form>
+  <button id="theme-toggle" class="nav-toggle" onclick="(function(){var cur=document.documentElement.getAttribute('data-theme')||'light';var next=cur==='dark'?'light':'dark';document.documentElement.setAttribute('data-theme',next);try{localStorage.setItem('v2_theme',next);}catch(e){}document.getElementById('theme-toggle').textContent=next==='dark'?'\u2600\ufe0f':'\ud83c\udf19';}())">\ud83c\udf19</button>
+</nav>
+<!-- ZOOM-NAV:END -->
+<div id="wrap">
+  <div id="head"><div class="hrow"><h1 id="h1">Decision Desk</h1><button class="btn sm" id="allbtn" aria-pressed="false">All questions</button><button class="btn sm" id="pushbtn" style="display:none">Enable alerts</button></div>
+    <div class="why" id="whyline"></div><div class="checked" id="checked"></div></div>
+  <div id="presence" aria-label="Where you are"><div class="prow">
+    <span class="pg"><span class="pl">Place</span><span id="placebtns"></span></span>
+    <span class="pg"><span class="pl">Attention</span><button data-k="attention" data-v="at-screen">At screen</button><button data-k="attention" data-v="away">Away</button></span>
+  </div><div class="pwhen" id="pwhen">Loading\u2026</div><div class="pwhen" id="pwhen2"></div></div>
+  <div id="nudge"><span id="nudge-n"></span> <button onclick="location.reload()">refresh?</button></div>
+  <div id="filters"></div>
+  <div id="pager"><button class="btn" id="prev" aria-label="Previous question">← Prev</button><button class="btn" id="next" aria-label="Next question">Next →</button><span class="pn" id="pnav"></span></div>
+  <div id="stage"><div class="empty">Loading…</div></div>
+</div>
+<div id="toast"></div>
+<footer id="v2-footer">__ORG__</footer>
+<script>
+(function(){
+  var ver='__APP_VERSION__'; if(ver.indexOf('__')<0) document.getElementById('v2-footer').textContent='__ORG__ v'+ver;
+})();
+var FKEY='foccv2.desk.filters';
+var S={asks:[],answered:[],checked:null,hidden:[],cur:null,view:'card',f:{venture:'',agent:'',blocking:false,disagree:false,reversible:false,showHidden:false},loaded:{}};
+try{var sv=JSON.parse(localStorage.getItem(FKEY)||'null'); if(sv&&typeof sv==='object') for(var k in S.f) if(k in sv) S.f[k]=sv[k];}catch(e){}
+function saveF(){ try{localStorage.setItem(FKEY,JSON.stringify(S.f));}catch(e){} }
+function clearF(){ S.f={venture:'',agent:'',blocking:false,disagree:false,reversible:false,showHidden:false}; saveF(); render(); toast('Filters cleared'); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function $(id){return document.getElementById(id);}
+function toast(msg,err){ var t=$('toast'); t.textContent=msg; t.className='show'+(err?' err':''); clearTimeout(toast._t); toast._t=setTimeout(function(){t.className='';},3200); }
+function ist(ts){ try{ return new Date(ts).toLocaleString('en-GB',{timeZone:'__TZ__',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}); }catch(e){return ts;} }
+function istTime(ts){ try{ return new Date(ts).toLocaleTimeString('en-GB',{timeZone:'__TZ__',hour:'2-digit',minute:'2-digit'}); }catch(e){return ts;} }
+function agoText(ts){ var m=Math.max(0,Math.round((Date.now()-new Date(ts).getTime())/60000)); if(m<1) return 'just now'; if(m<60) return m+' min ago'; if(m<1440) return Math.round(m/60)+' h ago'; return Math.round(m/1440)+' d ago'; }
+function age(ts){ var m=Math.max(0,Math.round((Date.now()-new Date(ts).getTime())/60000)); if(m<60) return m+'m'; if(m<1440) return Math.round(m/60)+'h'; return Math.round(m/1440)+'d'; }
+function short(h){ return String(h||'').split('/').pop(); }
+function sid(a){ return String(a.ask_id).slice(-6); }
+function optLabel(a,key){ var o=(a.options||[]).filter(function(x){return x.key===key;})[0]; return o?(key+'. '+o.label):key; }
+
+var P={people:{},devices:{}};
+var ME={handle:'',name:''};
+function mine(){ return P.people[ME.handle]||{place:'unknown',attention:'unknown',set_at:null,stale:true}; }
+function cur(b){ return mine()[b.dataset.k]; }
+function whenTxt(o,who){ return o&&o.set_at?(who+' set '+istTime(o.set_at)+' ('+agoText(o.set_at)+')'+(o.stale?' \u2014 stale, reads unknown to agents':'')):(who+' not set \u2014 agents read unknown'); }
+function paint(){
+  document.querySelectorAll('#presence button').forEach(function(b){ var on=cur(b)===b.dataset.v; b.classList.toggle('on',on); b.setAttribute('aria-pressed',on); });
+  var m=mine(), w=$('pwhen'); w.className='pwhen'+(m.stale?' stale':''); w.textContent=whenTxt(m,'You');
+  var others=Object.keys(P.people).filter(function(h){return h!==ME.handle;}).map(function(h){var o=P.people[h]; return h+': '+o.place+' / '+o.attention+(o.stale?' (stale)':'');});
+  $('pwhen2').textContent=others.join('  \u00b7  ');
+}
+function loadPresence(){ return fetch('/api/presence.json',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){ if(!j.error){P=j; paint();} else $('pwhen').textContent='presence unavailable'; }).catch(function(){ $('pwhen').textContent='presence unavailable'; }); }
+function bindPresence(){ document.querySelectorAll('#presence button').forEach(function(b){ b.addEventListener('click',function(){
+  var body={}; body[b.dataset.k]=b.dataset.v;
+  var bs=document.querySelectorAll('#presence button'); bs.forEach(function(x){x.disabled=true;});
+  fetch('/api/presence',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':CSRF},body:JSON.stringify(body)})
+   .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j};});})
+   .then(function(x){ bs.forEach(function(y){y.disabled=false;}); if(!x.ok){ toast('Failed: '+(typeof x.j.error==='string'?x.j.error:JSON.stringify(x.j.error)),true); return; } P=x.j; paint(); toast('Set: '+b.textContent); })
+   .catch(function(){ bs.forEach(function(y){y.disabled=false;}); toast('Failed: network error',true); });
+}); }); }
+var CSRF='';
+fetch('/api/me',{cache:'no-store'}).then(function(r){return r.json();}).then(function(m){
+  ME=m; CSRF=m.csrf||''; $('whoami').textContent=m.name||m.handle;
+  $('placebtns').innerHTML=(m.places||[]).map(function(p){return '<button data-k="place" data-v="'+esc(p)+'">'+esc(p.charAt(0).toUpperCase()+p.slice(1))+'</button>';}).join('');
+  bindPresence(); loadPresence();
+});
+
+function visible(){
+  return S.asks.filter(function(a){
+    var f=S.f;
+    if(!f.showHidden && S.hidden.indexOf(a.venture)>=0) return false;
+    if(f.venture && a.venture!==f.venture) return false;
+    if(f.agent && a.from_handle!==f.agent) return false;
+    if(f.blocking && a.blocking!=='blocks-me') return false;
+    if(f.disagree && !(a.cos_review&&a.cos_review.verdict==='disagree')) return false;
+    if(f.reversible && !a.reversible) return false;
+    return true;
+  });
+}
+function findAsk(id){ return S.asks.concat(S.answered).filter(function(a){return a.ask_id===id;})[0]; }
+function prio(a){ return (a.priority==null)?'—':a.priority; }
+
+function renderChecked(){
+  var el=$('checked');
+  if(!S.checked){ el.className='checked red'; el.textContent='__COORD__ last checked: never'; return; }
+  var h=(Date.now()-new Date(S.checked).getTime())/3600000;
+  el.className='checked'+(h>24?' red':h>2?' amber':'');
+  el.textContent='__COORD__ last checked: '+istTime(S.checked)+' ('+agoText(S.checked)+')';
+}
+
+function renderFilters(){
+  var vs=[],ag=[]; S.asks.forEach(function(a){ if(vs.indexOf(a.venture)<0) vs.push(a.venture); if(ag.indexOf(a.from_handle)<0) ag.push(a.from_handle); });
+  vs.sort(); ag.sort();
+  var f=S.f;
+  function sel(id,label,vals,cur,fmt){ return '<label>'+label+' <select id="'+id+'"><option value="">all</option>'+vals.map(function(v){return '<option value="'+esc(v)+'"'+(v===cur?' selected':'')+'>'+esc(fmt?fmt(v):v)+'</option>';}).join('')+'</select></label>'; }
+  function chk(id,label,on){ return '<label><input type="checkbox" id="'+id+'"'+(on?' checked':'')+'> '+label+'</label>'; }
+  var hiddenN=S.asks.filter(function(a){return S.hidden.indexOf(a.venture)>=0;}).length;
+  $('filters').innerHTML=sel('f-venture','venture',vs,f.venture)+sel('f-agent','agent',ag,f.agent,short)
+    +chk('f-blocking','blocking only',f.blocking)+chk('f-disagree','__COORD__ disagrees',f.disagree)+chk('f-reversible','reversible only',f.reversible)
+    +(hiddenN||f.showHidden?chk('f-hidden','show hidden ventures ('+hiddenN+')',f.showHidden):'');
+  [['f-venture','venture'],['f-agent','agent']].forEach(function(p){ $(p[0]).onchange=function(){S.f[p[1]]=this.value;saveF();render();}; });
+  [['f-blocking','blocking'],['f-disagree','disagree'],['f-reversible','reversible'],['f-hidden','showHidden']].forEach(function(p){ var e=$(p[0]); if(e) e.onchange=function(){S.f[p[1]]=this.checked;saveF();render();}; });
+}
+
+function opt(a,o,pre){
+  var rv=a.cos_review, cosMark=false;
+  if(rv&&rv.prefers) cosMark=(rv.prefers===o.key); else if(rv&&(rv.verdict==='agree'||rv.verdict==='caveat')) cosMark=(o.key===a.recommended);
+  return '<label class="opt"><input type="radio" name="opt" value="'+esc(o.key)+'"'+(pre===o.key?' checked':'')+'>'
+   +'<span class="ot"><span class="ol">'+esc(o.key)+'. '+esc(o.label)
+   +(o.key===a.recommended?'<span class="mk agent">agent ✓</span>':'')+(cosMark?'<span class="mk cos">__COORD__ ✓</span>':'')+'</span>'
+   +'<div class="oe">'+esc(o.eist)+'</div><div class="ox">Trade-off: '+esc(o.tradeoff)+'</div></span></label>';
+}
+
+function badges(a){
+  var bd=[];
+  if(a.blocking==='blocks-me') bd.push('<span class="b blk">blocks the agent</span>');
+  else if(a.blocking==='by-date') bd.push('<span class="b date">needed by '+esc(a.needed_by)+'</span>');
+  else bd.push('<span class="b">not blocking</span>');
+  bd.push('<span class="b ven">'+esc(a.venture)+'</span>','<span class="b agent" title="the agent that filed this card: talk to it in its own session for clarifications">from <b>'+esc(a.from_handle)+'</b></span>',
+    '<span class="b" title="'+esc(ist(a.created_at))+'">'+age(a.created_at)+' ago</span>',
+    a.reversible?'<span class="b rev">reversible</span>':'<span class="b irr">irreversible</span>');
+  if(a.default_due) bd.push('<span class="b due" title="default: option '+esc((a.default_if_unanswered||{}).option)+'">default due</span>');
+  if(a.state==='more-info') bd.push('<span class="b due">waiting on the agent</span>');
+  if(a.state==='deferred') bd.push('<span class="b">deferred, now due</span>');
+  return bd.join('');
+}
+
+function ackLine(a){
+  var k=a.cos_ack;
+  return k?'<div class="ack ok">✓ __COORD__ acted '+esc(ist(k.at))+' — '+esc(k.note)+'</div>'
+          :'<div class="ack wait">⏳ not picked up yet</div>';
+}
+function answerText(a){
+  var an=a.answer||{};
+  return an.option==='other'?('Other — '+esc(an.other_text||'')):esc(optLabel(a,an.option));
+}
+
+function stateRow(a,n,answered){
+  var chip=answered?'<span class="b rev">answered</span>':(a.blocking==='blocks-me'?'<span class="b blk">blocks</span>':a.blocking==='by-date'?'<span class="b date">by '+esc(a.needed_by)+'</span>':'<span class="b">not blocking</span>');
+  var st=answered?(a.cos_ack?'<span class="ack ok sm">✓ acted</span>':'<span class="ack wait sm">⏳ not picked up</span>'):('<span class="b">'+esc(a.state)+'</span>');
+  return '<button class="row" data-id="'+esc(a.ask_id)+'"><span class="rn">'+(answered?'✓':'#'+n)+'</span>'
+    +'<span class="rp" title="priority">P'+esc(prio(a))+'</span>'+chip+'<span class="b ven">'+esc(a.venture)+'</span>'
+    +'<span class="rt">'+esc(a.title)+'</span>'+'<span class="b agent" title="'+esc(a.from_handle)+'">'+esc(short(a.from_handle))+'</span>'+st+'</button>';
+}
+
+function renderList(){
+  var list=visible();
+  var h='<div class="lst"><div class="lbl">Waiting on you ('+list.length+')</div>';
+  h+=list.length?list.map(function(a,i){return stateRow(a,i+1,false);}).join(''):'<div class="empty sm">Nothing waiting on you.</div>';
+  h+='<div class="lbl">Answered, last 7 days ('+S.answered.length+')</div>';
+  h+=S.answered.length?S.answered.map(function(a){return stateRow(a,0,true);}).join(''):'<div class="empty sm">Nothing answered this week.</div>';
+  h+='<div class="hint">Viewing only. Clicking a row opens that card; nothing is changed.</div></div>';
+  $('stage').innerHTML=h;
+  Array.prototype.forEach.call(document.querySelectorAll('.row'),function(b){ b.onclick=function(){ S.cur=b.getAttribute('data-id'); S.view='card'; render(); }; });
+}
+
+function renderAnswered(a){
+  var an=a.answer||{};
+  var h='<div class="card" data-id="'+esc(a.ask_id)+'"><div class="badges">'+badges(a).replace(/<span class="b date">[^<]*<\/span>|<span class="b blk">[^<]*<\/span>/,'')+'</div><h2 class="title">'+esc(a.title)+'</h2>'
+   +'<div class="lbl">Your answer · '+esc(ist(an.answered_at))+'</div><div class="eist">'+answerText(a)+'</div>'
+   +(an.comment?'<div class="lbl">Your comment</div><div class="why-rec">'+esc(an.comment)+'</div>':'')
+   +'<div class="lbl">__COORD__</div>'+ackLine(a)
+   +'<details><summary>The original question</summary><div class="inner">'+esc(a.problem_eist)+'</div></details></div>';
+  return h;
+}
+
+function render(){
+  renderFilters(); renderChecked();
+  var list=visible(), blk=list.filter(function(a){return a.blocking==='blocks-me';}).length;
+  var isAns=S.view==='card' && S.answered.some(function(a){return a.ask_id===S.cur;}) && !list.some(function(a){return a.ask_id===S.cur;});
+  var idx=-1; list.forEach(function(a,i){ if(a.ask_id===S.cur) idx=i; });
+  if(!isAns && idx<0){ idx=0; S.cur=list.length?list[0].ask_id:null; }
+  var hidN=S.asks.length-list.length;
+  $('allbtn').textContent=S.view==='list'?'Back to card':'All questions ('+list.length+(hidN>0?' of '+S.asks.length:'')+')';
+  $('allbtn').setAttribute('aria-pressed',S.view==='list'?'true':'false');
+  var st=$('stage');
+  if(S.view==='list'){
+    $('h1').textContent='All questions · '+list.length+' waiting · '+blk+' blocking'; $('whyline').textContent=''; $('pager').style.display='none'; return renderList();
+  }
+  var a=isAns?findAsk(S.cur):list[idx];
+  if(!a){ $('pager').style.display='none';
+    if(S.asks.length){ $('h1').textContent='Decision Desk · '+S.asks.length+' waiting, all hidden by your filters'; $('whyline').textContent='';
+      st.innerHTML='<div class="empty"><b>'+S.asks.length+' question(s) are waiting</b> but your saved filters hide them all.<br><br><button class="btn" onclick="clearF()">Clear filters</button></div>'; }
+    else { $('h1').textContent='Decision Desk · 0 waiting'; $('whyline').textContent=''; st.innerHTML='<div class="empty">Nothing waiting on you.</div>'; }
+    return; }
+  if(hidN>0){ $('whyline').innerHTML=(($('whyline').innerHTML||'')+' <span class="b due">'+hidN+' hidden by your filters</span> <a href="#" onclick="clearF();return false;">clear</a>'); }
+  $('pager').style.display='flex';
+  $('pnav').textContent=isAns?'':'';
+  $('prev').disabled=$('next').disabled=(list.length<2)||isAns;
+  if(isAns){
+    $('h1').innerHTML='Answered question <span class="sub"><span class="sid">#'+esc(sid(a))+'</span></span>'; $('whyline').textContent='';
+    st.innerHTML=renderAnswered(a); return;
+  }
+  var rv=a.cos_review, dis=rv&&rv.verdict==='disagree';
+  $('h1').innerHTML='Question '+(idx+1)+' of '+list.length+' · Priority '+esc(prio(a))+'<span class="sub"><span class="sid" title="id for chat">#'+esc(sid(a))+'</span><span class="kb"> · '+blk+' blocking</span></span>';
+  $('whyline').textContent=a.why_here?('Why here: '+a.why_here):'';
+  var pre=(rv&&(rv.verdict==='agree'||rv.verdict==='caveat'))?(rv.prefers||a.recommended):null;
+  var links=(a.links||[]).map(function(l){var u=/^https?:\/\//.test(l.url)||l.url.charAt(0)==='/'?'<a href="'+esc(l.url)+'" target="_blank" rel="noopener">'+esc(l.label)+'</a>':esc(l.label)+' ('+esc(l.url)+')'; return '<li>'+u+'</li>';}).join('');
+  if(a.bead_id) links+='<li>bead '+esc(a.bead_id)+'</li>';
+  var cos='<div class="lbl">__COORD__ second opinion</div><div class="cosbox">';
+  if(!rv) cos+='<span style="color:var(--text-dim)">not reviewed yet</span>';
+  else { cos+='<span class="chip '+esc(rv.verdict)+'">'+esc(rv.verdict)+'</span>'+esc(rv.note);
+    if((rv.checks||[]).length||(rv.rulings||[]).length) cos+='<details><summary>checks and rulings</summary>'
+      +((rv.checks||[]).length?'<div class="inner"><b>Checked</b><ul>'+rv.checks.map(function(c){return '<li>'+esc(c)+'</li>';}).join('')+'</ul></div>':'')
+      +((rv.rulings||[]).length?'<div class="inner"><b>Rulings</b><ul>'+rv.rulings.map(function(c){return '<li>'+esc(c)+'</li>';}).join('')+'</ul></div>':'')+'</details>'; }
+  cos+='</div>';
+  var h='<div class="card'+(dis?' disagree':'')+'" data-id="'+esc(a.ask_id)+'">'
+   +'<div class="badges">'+badges(a)+'</div><h2 class="title">'+esc(a.title)+'</h2>'
+   +'<div class="lbl">The problem</div><div class="eist">'+esc(a.problem_eist)+'</div>'
+   +'<details><summary>Technical details</summary><div class="inner">'+esc(a.problem)+'</div></details>'
+   +'<div class="lbl">Options</div><div class="opts">'+a.options.map(function(o){return opt(a,o,pre);}).join('')
+   +'<label class="opt other"><input type="radio" name="opt" value="other"><span class="ot"><span class="ol">Other — write your own answer</span><textarea id="other-text" rows="4" placeholder="Your own answer. Longer, multi-line text is fine."></textarea></span></label></div>'
+   +'<div class="lbl">Why the agent recommends '+esc(a.recommended)+'</div><div class="why-rec">'+esc(a.recommended_why)+'</div>'
+   +cos
+   +(links?'<details><summary>Links and evidence</summary><ul>'+links+'</ul></details>':'')
+   +'<div class="lbl">Your comment (optional)</div><textarea id="comment" placeholder="Becomes the why, and goes back to the agent"></textarea>'
+   +'<div id="deferrow"><label>Defer until <input type="date" id="defer-date"></label><button class="btn" id="b-defer-go">Defer</button></div>'
+   +'<div class="btns"><button class="btn primary" id="b-answer">Answer</button><button class="btn" id="b-defer">Defer</button>'
+   +'<button class="btn" id="b-more">Ask for more</button><button class="btn" id="b-drop">Drop</button></div>'
+   +'<div class="err-inline" id="err"></div></div>';
+  st.innerHTML=h;
+  var ot=$('other-text');
+  function grow(){ ot.style.height='auto'; ot.style.height=Math.max(ot.scrollHeight,92)+'px'; }
+  ot.oninput=function(){ var r=document.querySelector('input[name=opt][value=other]'); if(r) r.checked=true; grow(); };
+  ot.onfocus=function(){ var r=document.querySelector('input[name=opt][value=other]'); if(r) r.checked=true; };
+  var d=new Date(Date.now()+7*864e5); $('defer-date').value=d.toISOString().slice(0,10);
+  var nextId=list.length>1?list[(idx+1)%list.length].ask_id:null;
+  $('b-answer').onclick=function(){ var r=document.querySelector('input[name=opt]:checked'); if(!r) return err('Pick an option first.');
+    var body={ask_id:a.ask_id,action:'answer',option:r.value,comment:$('comment').value};
+    if(r.value==='other'){ var t=ot.value.trim(); if(!t) return err('Type your own answer.'); body.other_text=t; } send(body,'Answered',nextId); };
+  $('b-defer').onclick=function(){ $('deferrow').classList.toggle('show'); };
+  $('b-defer-go').onclick=function(){ var u=$('defer-date').value; if(!u) return err('Pick a date.'); send({ask_id:a.ask_id,action:'defer',until:u,comment:$('comment').value},'Deferred to '+u,nextId); };
+  $('b-more').onclick=function(){ var c=$('comment').value.trim(); if(!c) return err('Say what you need to know in the comment box.'); send({ask_id:a.ask_id,action:'more-info',comment:c},'Asked the agent for more',nextId); };
+  $('b-drop').onclick=function(){ send({ask_id:a.ask_id,action:'drop',comment:$('comment').value},'Dropped',nextId); };
+}
+function step(dir){
+  var list=visible(); if(list.length<2||S.view!=='card') return;
+  var i=0; list.forEach(function(a,k){ if(a.ask_id===S.cur) i=k; });
+  S.cur=list[(i+dir+list.length)%list.length].ask_id; render(); window.scrollTo(0,0);
+}
+function err(m){ var e=$('err'); if(e) e.textContent=m; return false; }
+function send(body,okmsg,nextId){
+  var bs=document.querySelectorAll('.btns .btn'); bs.forEach(function(b){b.disabled=true;});
+  fetch('/api/desk/act',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':CSRF},body:JSON.stringify(body)})
+   .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j};});})
+   .then(function(x){
+     if(!x.ok){ var d=x.j.error; toast('Failed: '+(typeof d==='string'?d:JSON.stringify(d)),true); bs.forEach(function(b){b.disabled=false;}); return; }
+     toast(okmsg+' — sent to the agent');
+     S.cur=nextId; load();
+   }).catch(function(){ toast('Failed: network error',true); bs.forEach(function(b){b.disabled=false;}); });
+}
+// A busd restart (a deploy) takes a few seconds. Retry quietly with backoff and keep the last good view on screen,
+// instead of flashing an error (a 'busd unreachable' error can appear during a deploy).
+var RETRY={n:0};
+function retryLater(why){
+  RETRY.n++; var wait=Math.min(30,2*RETRY.n);
+  if(RETRY.n<=8){
+    if(S.asks.length){ toast('Reconnecting to the Desk ('+why+')… retry in '+wait+'s'); }
+    else { $('stage').innerHTML='<div class="empty">Reconnecting to the Desk… (retry in '+wait+'s)</div>'; }
+    setTimeout(load, wait*1000);
+  } else { $('stage').innerHTML='<div class="empty">Desk unavailable: '+esc(why)+'. <a href="#" onclick="RETRY.n=0;load();return false;">try again</a></div>'; }
+}
+function load(){
+  return fetch('/api/desk.json',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){
+    if(j.error){ retryLater(typeof j.error==='string'?j.error:'error'); return; }
+    RETRY.n=0;
+    S.asks=j.asks||[]; S.answered=j.answered_recent||[]; S.checked=j.cos_last_checked||null; if(j.hidden_ventures) S.hidden=j.hidden_ventures;
+    S.loaded={}; S.asks.forEach(function(a){S.loaded[a.ask_id]=1;}); $('nudge').classList.remove('show'); render();
+  }).catch(function(){ retryLater('network'); });
+}
+$('prev').onclick=function(){step(-1);}; $('next').onclick=function(){step(1);};
+$('allbtn').onclick=function(){ S.view=S.view==='list'?'card':'list'; render(); };
+document.addEventListener('keydown',function(e){
+  var t=e.target, tag=t&&t.tagName; if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||(t&&t.isContentEditable)) return;
+  if(e.metaKey||e.ctrlKey||e.altKey) return;
+  if(e.key==='ArrowLeft') step(-1); else if(e.key==='ArrowRight') step(1);
+});
+setInterval(function(){
+  fetch('/api/desk.json',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){
+    if(!j.asks) return; var n=j.asks.filter(function(a){return !S.loaded[a.ask_id];}).length;
+    var el=$('nudge'); if(n){ $('nudge-n').textContent=n+' new —'; el.classList.add('show'); } else el.classList.remove('show');
+  }).catch(function(){});
+},60000);
+setInterval(renderChecked,30000);
+/* PWA + Web Push (bead: Desk alerts). SW is scoped /; never caches data. */
+(function(){
+  var btn=$('pushbtn'), reg=null;
+  if(!('serviceWorker' in navigator)) return;
+  function b64(s){ var p='='.repeat((4-s.length%4)%4), r=(s+p).replace(/-/g,'+').replace(/_/g,'/'), raw=atob(r), o=new Uint8Array(raw.length); for(var i=0;i<raw.length;i++) o[i]=raw.charCodeAt(i); return o; }
+  function post(u,b){ return fetch(u,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-CSRF-Token':(window.CSRF||CSRF||'')},body:JSON.stringify(b)}); }
+  function paintPush(sub){
+    if(!('PushManager' in window)||!('Notification' in window)){ btn.style.display='none'; return; }
+    btn.style.display=''; btn.disabled=false;
+    if(Notification.permission==='denied'){ btn.textContent='Alerts blocked'; btn.disabled=true; }
+    else if(sub){ btn.textContent='Alerts on'; btn.title='Tap to turn off'; }
+    else btn.textContent='Enable alerts';
+  }
+  navigator.serviceWorker.register('/desk-sw.js',{scope:'/'}).then(function(r){
+    reg=r; return navigator.serviceWorker.ready;
+  }).then(function(r){ reg=r; return r.pushManager.getSubscription(); }).then(paintPush).catch(function(){});
+  btn.onclick=function(){
+    if(!reg) return;
+    reg.pushManager.getSubscription().then(function(sub){
+      if(sub){ return post('/api/push/unsubscribe',{endpoint:sub.endpoint}).then(function(){ return sub.unsubscribe(); }).then(function(){ paintPush(null); toast('Alerts off'); }); }
+      return Notification.requestPermission().then(function(p){
+        if(p!=='granted'){ paintPush(null); toast('Notifications not allowed',true); return; }
+        return fetch('/api/push/vapid-public-key',{credentials:'same-origin'}).then(function(r){return r.json();}).then(function(k){
+          return reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(k.public_key)});
+        }).then(function(ns){ return post('/api/push/subscribe',ns.toJSON()).then(function(r){ if(!r.ok) throw new Error('subscribe failed'); paintPush(ns); toast('Alerts on'); }); });
+      });
+    }).catch(function(e){ toast('Alerts failed: '+(e&&e.message||e),true); });
+  };
+})();
+if(location.hash.length>1){ S.cur=decodeURIComponent(location.hash.slice(1)); }
+window.addEventListener('hashchange',function(){ if(location.hash.length>1){ S.cur=decodeURIComponent(location.hash.slice(1)); S.view='card'; render(); } });
+load();
+</script>
+</body>
+</html>

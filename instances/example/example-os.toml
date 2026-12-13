@@ -1,0 +1,54 @@
+# Example instance of focc-core. Configuration only; no code lives here. Copy it with `focc-core new-instance`.
+# Secrets are NOT stored here: `focc-core init` generates them into the data dir (gitignored).
+
+[instance]
+name = "example"
+core_requires = "0.8"                   # pinned focc-core release line
+
+[org]
+name = "Example Org"
+slug = "example"
+timezone = "UTC"
+locale = "en"
+coordinator_label = "Coordinator"
+
+[urls]
+base_url = "https://focc.example.org"   # the public origin (also the Web Push and OAuth issuer origin)
+bus_url  = "http://127.0.0.1:8530"
+cookie_domain = ""
+
+[paths]
+data_root = "./data"                    # resolved against the working directory; gitignored
+
+[handles]
+coordinator = "example/coordinator"
+desk_sender = "console/desk"
+pub_editor  = "example/pub-editor"
+
+[tenants]
+allowed = ["example"]
+default = "example"
+hidden  = []
+
+[approval]
+approvers = []                          # user handles allowed to answer Desk questions; empty = any admin or core user
+
+# Roster: handles only (no emails, no passwords; set passwords with `focc-core user-add <handle>`).
+#   admin  = everything incl. settings        core   = everything except settings and user admin
+#   viewer = read-only, only the page scopes listed
+[roster]
+users = [
+  {handle = "alice", role = "admin"},
+  {handle = "bob",   role = "core"},
+  {handle = "carol", role = "viewer", scopes = ["/pub/carol/"]},
+]
+
+[auth]
+cookie_secure = true
+agent_auth = "on"
+
+[presence]
+places = ["home", "office", "other"]
+
+[push]
+subject = "mailto:ops@example.org"      # contact used as the Web Push subject

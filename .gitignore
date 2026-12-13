@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+*.db
+*.db-wal
+*.db-shm
+*.jsonl
+*.bak*
+secrets/
+data/
+.env
+instances/*/data/
+build/
+dist/

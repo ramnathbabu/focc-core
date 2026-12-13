@@ -1,0 +1,633 @@
+"""Standalone Decision Desk + pub pages app. Binds to loopback; every route needs a principal.
+
+Principals: a logged-in person (server-side session cookie, CSRF on writes) or a read-only API token
+(Authorization: Bearer ro_..., GET/HEAD only). Agent bus tokens belong to the bus, not this app.
+"""
+from __future__ import annotations
+
+import asyncio
+import html
+import json
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from starlette.routing import Route
+from fastapi.responses import (FileResponse, StreamingResponse, HTMLResponse, JSONResponse, PlainTextResponse,
+                               RedirectResponse, Response)
+
+from focc_core import __version__
+from focc_core import agent_api
+from focc_core.agents import APPROVE, DECLINE, AgentService
+from focc_core.auth.store import AuthError, AuthStore, Session
+from focc_core.mcp_server import McpHttp
+from focc_core.oauth import OAuthServer
+from focc_core.web import oauth_routes
+from focc_core.web.limits import BodyLimit, Limiter, RateLimit
+from focc_core.pub_desk import PREVIEW_CSP, PubDesk, PubDeskError
+from focc_core.webhooks import WebhookService
+from focc_core.config import Settings
+from focc_core.web import pub_lib
+from focc_core.web.desk_client import BusDesk, DeskError
+from focc_core.web.push import PushStore
+
+STATIC = Path(__file__).parent / "static"
+PUBLIC_PATHS = {"/healthz", "/login", "/authorize", "/authorize/decision", "/token", "/register", "/revoke", "/desk-sw.js", "/desk-manifest.webmanifest",
+                "/desk-icon-192.png", "/desk-icon-512.png"}
+NO_CACHE = {"Cache-Control": "no-store"}
+SECURITY_HEADERS = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
+                    "Content-Security-Policy": "frame-ancestors 'none'"}
+# Published pages are agent-authored (scripts from allow-listed CDNs and inline script are allowed). They are served inside a
+# CSP sandbox WITHOUT allow-same-origin: an opaque origin, so a page can never use the visitor's session on this host.
+PUB_CSP = ("sandbox allow-scripts allow-popups; default-src 'self' https: data: 'unsafe-inline'; connect-src 'self'; "
+           "form-action 'none'; frame-ancestors 'none'")
+PUB_HEADERS = {"Content-Security-Policy": PUB_CSP, "X-Content-Type-Options": "nosniff"}
+
+
+def _safe_next(n: str | None) -> str:
+    return n if n and n.startswith("/") and not n.startswith("//") and "\\" not in n and "\n" not in n else ""
+
+
+def _login_html(org: str, err: str = "", nxt: str = "") -> str:
+    msg = f'<p style="color:#b00020">{html.escape(err)}</p>' if err else ""
+    return f"""<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Sign in - {html.escape(org)}</title>
+<body style="font-family:system-ui;max-width:22rem;margin:12vh auto;padding:0 1rem">
+<h1 style="font-size:1.3rem">{html.escape(org)}</h1>{msg}
+<form method=post action=/login>
+{f'<input type=hidden name=next value="{html.escape(nxt)}">' if nxt else ""}
+<p><label>Username<br><input name=handle autocomplete=username required style="width:100%;padding:.5rem"></label></p>
+<p><label>Password<br><input name=password type=password autocomplete=current-password required style="width:100%;padding:.5rem"></label></p>
+<button style="padding:.5rem 1rem">Sign in</button></form></body>"""
+
+
+def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: PushStore | None = None,
+               bus_transport=None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(_app):
+        async def dispatch_loop():
+            while True:
+                try:
+                    await asyncio.to_thread(webhooks.run_once)
+                except Exception as e:  # noqa: BLE001 - class name only; webhook URLs and tokens are never logged
+                    print(f"[focc] webhook pass failed: {type(e).__name__}", flush=True)
+                await asyncio.sleep(max(1.0, float(s.agents.webhook_poll_s)))
+
+        async def pub_loop():
+            while True:
+                try:
+                    await asyncio.to_thread(pubdesk.pass_once)
+                except Exception as e:  # noqa: BLE001
+                    print(f"[focc] pub worker pass failed: {type(e).__name__}", flush=True)
+                await asyncio.sleep(5.0)
+
+        tasks = [asyncio.create_task(dispatch_loop())] if s.agents.webhook_dispatch else []
+        if s.features.pub_worker:
+            tasks.append(asyncio.create_task(pub_loop()))
+        try:
+            async with mcp_http.run():
+                yield
+        finally:
+            for t in tasks:
+                t.cancel()
+
+    app = FastAPI(title=f"{s.org.name} Desk", version=__version__, docs_url=None, redoc_url=None, openapi_url=None,
+                  lifespan=lifespan)
+    cookie = f"{s.org.slug}_session"
+    auth = auth or AuthStore(Path(s.paths.data_root) / "auth.db", ttl_hours=s.auth.session_ttl_hours,
+                             idle_minutes=s.auth.session_idle_minutes, max_failures=s.auth.login_max_failures,
+                             lockout_minutes=s.auth.lockout_minutes, min_pw_len=s.auth.password_min_len)
+    desk = desk or BusDesk(s)
+    push = push or PushStore(s)
+    service = AgentService(s, auth)
+    webhooks = WebhookService(s, auth)
+    pubdesk = PubDesk(s, auth)
+    bus = agent_api.BusClient(s, bus_transport)
+    oauth = OAuthServer(s, auth)
+    mcp_http = McpHttp(s, auth, service, bus, oauth)
+    app.router.routes.append(Route("/mcp", endpoint=mcp_http, methods=["GET", "POST", "DELETE"]))
+    pub_lib.FLEET_PUB = Path(s.paths.pub_root) / "promoted"
+    decisions = Path(s.paths.audit_dir) / "decisions.jsonl"
+    base_origin = "{0.scheme}://{0.netloc}".format(urlsplit(s.urls.base_url))
+    app.state.auth, app.state.desk, app.state.push, app.state.settings = auth, desk, push, s
+    app.state.service, app.state.bus, app.state.webhooks, app.state.pubdesk = service, bus, webhooks, pubdesk
+    app.state.oauth = oauth
+
+    def audit(entry: dict) -> None:
+        decisions.parent.mkdir(parents=True, exist_ok=True)
+        with decisions.open("a") as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+
+    def deny(status: int, msg: str, request: Request) -> Response:
+        if request.url.path.startswith("/api/") or request.method != "GET":
+            return JSONResponse({"error": msg}, status_code=status, headers=NO_CACHE)
+        return RedirectResponse("/login", status_code=303)
+
+    @app.middleware("http")
+    async def gate(request: Request, call_next):
+        path, method = request.url.path, request.method
+        request.state.session = None
+        request.state.token = None
+        if path in PUBLIC_PATHS or path == "/mcp" or path.startswith(("/api/agent/", "/.well-known/")):
+            return await call_next(request)          # agent endpoints authenticate with their own bearer token
+        bearer = request.headers.get("authorization", "")
+        if bearer.lower().startswith("bearer "):
+            tok = auth.check_read_token(bearer[7:].strip())
+            if tok is None:
+                return JSONResponse({"error": "invalid token"}, status_code=401, headers=NO_CACHE)
+            if method not in ("GET", "HEAD"):
+                return JSONResponse({"error": "read-only token: GET only"}, status_code=403, headers=NO_CACHE)
+            request.state.token = tok
+            return await call_next(request)
+        sess = auth.session(request.cookies.get(cookie))
+        if sess is None:
+            return deny(401, "login required", request)
+        request.state.session = sess
+        if sess.user.is_viewer:
+            # A viewer sees only pub pages under his scopes. Everything else (Desk, bus, settings, pages
+            # outside the scope, any write except sign-out) answers 404, so nothing about it leaks.
+            ok = (method in ("GET", "HEAD") and (path in ("/api/me", "/pub", "/pub/", "/pub/index.json", "/")
+                                                  or (path.startswith("/pub/") and sess.user.may_view(path)))) \
+                or (method == "POST" and path == "/logout")
+            if not ok:
+                return JSONResponse({"error": "not found"}, status_code=404, headers=NO_CACHE) \
+                    if path.startswith("/api/") else Response("not found", status_code=404, headers=NO_CACHE)
+        if method not in ("GET", "HEAD", "OPTIONS"):
+            origin = request.headers.get("origin")
+            host_origin = f"{request.url.scheme}://{request.headers.get('host', '')}"
+            if origin and origin not in (base_origin, host_origin):
+                return JSONResponse({"error": "bad origin"}, status_code=403, headers=NO_CACHE)
+            if path.startswith("/api/") and request.headers.get("x-csrf-token") != sess.csrf:
+                return JSONResponse({"error": "csrf token missing or wrong"}, status_code=403, headers=NO_CACHE)
+        return await call_next(request)
+
+    hsts = s.urls.base_url.startswith("https://") and bool(s.auth.cookie_secure)
+
+    @app.middleware("http")
+    async def secure_headers(request: Request, call_next):
+        """Outermost: every response, including the gate's early refusals. Routes that set their own CSP (previews, published
+        pages) keep it. frame-ancestors/X-Frame-Options stop the OAuth consent page and the Desk being framed for clickjacking."""
+        resp = await call_next(request)
+        for k, v in SECURITY_HEADERS.items():
+            resp.headers.setdefault(k, v)
+        if hsts:
+            resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+        return resp
+
+    def user_of(request: Request):
+        sess: Session | None = request.state.session
+        return sess.user if sess else None
+
+    # ---- public
+    @app.get("/healthz")
+    def healthz():
+        return {"ok": True, "version": __version__}
+
+    @app.get("/login", response_class=HTMLResponse)
+    def login_page(request: Request):
+        return HTMLResponse(_login_html(s.org.name, "", _safe_next(request.query_params.get("next"))), headers=NO_CACHE)
+
+    @app.post("/login")
+    async def login(request: Request):
+        form = await request.form()
+        res = auth.login(str(form.get("handle", "")).strip().lower(), str(form.get("password", "")))
+        if res is None:
+            return HTMLResponse(_login_html(s.org.name, "Sign-in failed.", _safe_next(str(form.get("next", "")))),
+                                status_code=401, headers=NO_CACHE)
+        raw, _ = res
+        r = RedirectResponse(_safe_next(str(form.get("next", ""))) or "/desk", status_code=303)
+        r.set_cookie(cookie, raw, httponly=True, samesite="lax", secure=bool(s.auth.cookie_secure),
+                     max_age=int(s.auth.session_ttl_hours * 3600), domain=s.urls.cookie_domain or None, path="/")
+        return r
+
+    @app.post("/logout")
+    def logout(request: Request):
+        auth.logout(request.cookies.get(cookie))
+        r = RedirectResponse("/login", status_code=303)
+        r.delete_cookie(cookie, path="/")
+        return r
+
+    @app.get("/desk-manifest.webmanifest")
+    def manifest():
+        m = {"name": f"{s.org.name} Desk", "short_name": "Desk", "start_url": "/desk", "scope": "/",
+             "display": "standalone", "background_color": "#f8f9fa", "theme_color": "#5a54e8",
+             "icons": [{"src": f"/desk-icon-{n}.png", "sizes": f"{n}x{n}", "type": "image/png",
+                        "purpose": "any maskable"} for n in (192, 512)]}
+        return JSONResponse(m, media_type="application/manifest+json", headers=NO_CACHE)
+
+    @app.get("/desk-icon-{size}.png")
+    def icon(size: int):
+        if size not in (192, 512):
+            return Response(status_code=404)
+        return FileResponse(STATIC / f"desk-icon-{size}.png", media_type="image/png")
+
+    @app.get("/desk-sw.js")
+    def sw():
+        return PlainTextResponse((STATIC / "desk-sw.js").read_text(encoding="utf-8"),
+                                 media_type="application/javascript",
+                                 headers={**NO_CACHE, "Service-Worker-Allowed": "/"})
+
+    # ---- authenticated
+    @app.get("/")
+    def root(request: Request):
+        u = user_of(request)
+        return RedirectResponse("/pub/" if u and u.is_viewer else "/desk", status_code=303)
+
+    @app.get("/desk", response_class=HTMLResponse)
+    def desk_page():
+        page = (STATIC / "desk.html").read_text(encoding="utf-8")
+        for k, v in {"__APP_VERSION__": __version__, "__ORG__": html.escape(s.org.name),
+                     "__COORD__": html.escape(s.org.coordinator_label), "__TZ__": s.org.timezone}.items():
+            page = page.replace(k, v)
+        return HTMLResponse(page, headers=NO_CACHE)
+
+    @app.get("/api/me")
+    def me(request: Request):
+        u = user_of(request)
+        if u is None:
+            return {"token": request.state.token, "role": "read-only"}
+        return {"handle": u.handle, "name": u.display_name, "role": u.role, "csrf": request.state.session.csrf,
+                "places": list(s.presence.places), "org": s.org.name, "scopes": list(u.scopes)}
+
+    @app.get("/api/desk.json")
+    def desk_json():
+        try:
+            return JSONResponse(desk.queue(), headers=NO_CACHE)
+        except DeskError as e:
+            return JSONResponse({"error": e.detail}, status_code=e.status, headers=NO_CACHE)
+
+    @app.post("/api/desk/act")
+    async def desk_act(request: Request):
+        u = user_of(request)
+        allow = list(s.approval.approvers)
+        if u is None or not u.can_answer or (allow and u.handle not in allow):
+            audit({"ts": time.time(), "event": "desk-act-denied", "user": u.handle if u else None,
+                   "role": u.role if u else None})
+            return JSONResponse({"error": "your role may not answer Desk questions"}, status_code=403)
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError
+        except ValueError:
+            return JSONResponse({"error": "body must be a JSON object"}, status_code=400)
+        review_dir = pubdesk.find_by_ask(str(body.get("ask_id") or ""))
+        if review_dir is not None:
+            # Publishing pages is an admin decision (plus core users the instance names in approval.approvers).
+            if not pubdesk.can_decide(u):
+                audit({"ts": time.time(), "event": "pub-decision-denied", "user": u.handle})
+                return JSONResponse({"error": "only an admin (or a named approver) may decide on publishing pages"}, status_code=403)
+            if body.get("action") == "answer" and body.get("option") in ("A", "B"):
+                try:
+                    st = await asyncio.to_thread(pubdesk.decide, review_dir, body["option"], u.handle,
+                                                 body.get("comment") or body.get("other_text"))
+                except PubDeskError as e:
+                    return JSONResponse({"error": e.detail}, status_code=e.status)
+                audit({"ts": time.time(), "event": "pub-" + ("approved" if body["option"] == "A" else "sent-back"),
+                       "user": u.handle, "bundle": st.get("bundle"), "state": st.get("state")})
+        enrol = auth.agent_by_ask(str(body.get("ask_id") or ""))
+        if enrol is not None:
+            # Granting an agent access is an admin decision, never a core one.
+            if not u.is_admin:
+                audit({"ts": time.time(), "event": "agent-decision-denied", "user": u.handle, "agent": enrol.handle})
+                return JSONResponse({"error": "only an admin may decide an agent enrolment"}, status_code=403)
+            if body.get("action") == "answer" and body.get("option") in (APPROVE, DECLINE) and enrol.status == "pending":
+                try:
+                    if body["option"] == APPROVE:
+                        service.approve(enrol.handle, u.handle)
+                    else:
+                        service.decline(enrol.handle, u.handle)
+                except AuthError as e:
+                    return JSONResponse({"error": str(e)}, status_code=409)
+                audit({"ts": time.time(), "event": "agent-" + ("approved" if body["option"] == APPROVE else "declined"),
+                       "user": u.handle, "agent": enrol.handle})
+                return JSONResponse({"ok": True, "ask_id": enrol.ask_id, "state": "answered", "agent": enrol.handle})
+        try:
+            res = desk.act(body, u.handle)
+        except DeskError as e:
+            return JSONResponse({"error": e.detail}, status_code=e.status)
+        audit({"ts": time.time(), "event": "desk-act", "user": u.handle, "name": u.display_name,
+               "role": u.role, "ask_id": body.get("ask_id"), "action": body.get("action"),
+               "option": body.get("option"), "comment": body.get("comment") or body.get("other_text"),
+               "state": res.get("state")})
+        return JSONResponse(res)
+
+    @app.get("/api/presence.json")
+    def presence_json():
+        try:
+            return JSONResponse(desk.presence_get(), headers=NO_CACHE)
+        except DeskError as e:
+            return JSONResponse({"error": e.detail}, status_code=e.status, headers=NO_CACHE)
+
+    @app.post("/api/presence")
+    async def presence_set(request: Request):
+        u = user_of(request)
+        if u is None:
+            return JSONResponse({"error": "login required"}, status_code=403)
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError
+        except ValueError:
+            return JSONResponse({"error": "body must be a JSON object"}, status_code=400)
+        try:
+            return JSONResponse(desk.presence_set(body, u.handle))
+        except DeskError as e:
+            return JSONResponse({"error": e.detail}, status_code=e.status)
+
+    @app.get("/api/push/vapid-public-key")
+    def vapid_key():
+        try:
+            return JSONResponse({"public_key": push.public_key()}, headers=NO_CACHE)
+        except FileNotFoundError as e:
+            return JSONResponse({"error": str(e)}, status_code=503)
+
+    @app.post("/api/push/subscribe")
+    async def push_subscribe(request: Request):
+        u = user_of(request)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if u is None or not push.valid_sub(body):
+            return JSONResponse({"error": "invalid subscription"}, status_code=400)
+        return {"ok": True, "subscriptions": push.add_sub(body, u.handle)}
+
+    @app.post("/api/push/unsubscribe")
+    async def push_unsubscribe(request: Request):
+        u = user_of(request)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        ep = body.get("endpoint") if isinstance(body, dict) else None
+        if u is None or not isinstance(ep, str):
+            return JSONResponse({"error": "endpoint required"}, status_code=400)
+        return {"ok": True, "subscriptions": push.remove_sub(ep, u.handle)}
+
+    oauth_routes.install(app, s, auth, oauth, service, cookie, audit)
+
+    # ---- agent REST API: the same tools, scopes and tokens as MCP, for bots that do not speak MCP
+    def _agent_principal(request: Request):
+        h = request.headers.get("authorization", "")
+        raw = h[7:].strip() if h.lower().startswith("bearer ") else request.headers.get("x-agent-token", "").strip()
+        return agent_api.resolve(auth, raw)
+
+    def _agent_ctx(request: Request):
+        p = _agent_principal(request)
+        return agent_api.Ctx(s, bus, service, p) if p else None
+
+    @app.get("/api/agent/tools")
+    def agent_tools(request: Request):
+        ctx = _agent_ctx(request)
+        if ctx is None:
+            return JSONResponse({"error": "invalid, revoked or expired token"}, status_code=401, headers=NO_CACHE)
+        return JSONResponse({"handle": ctx.principal.handle, "kind": ctx.principal.kind, "status": ctx.principal.status,
+                             "tools": agent_api.describe(ctx.principal)}, headers=NO_CACHE)
+
+    @app.post("/api/agent/tools/{name}")
+    async def agent_tool_call(request: Request, name: str):
+        ctx = _agent_ctx(request)
+        if ctx is None:
+            return JSONResponse({"error": "invalid, revoked or expired token"}, status_code=401, headers=NO_CACHE)
+        try:
+            args = await request.json() if (await request.body()) else {}
+        except ValueError:
+            return JSONResponse({"error": "body must be a JSON object"}, status_code=400)
+        try:
+            result = await asyncio.to_thread(agent_api.call, ctx, name, args)
+        except agent_api.ToolError as e:
+            return JSONResponse({"error": e.detail}, status_code=e.status if 400 <= e.status < 600 else 500)
+        except AuthError as e:
+            return JSONResponse({"error": str(e)}, status_code=409)
+        return JSONResponse({"result": result}, headers=NO_CACHE)
+
+    @app.get("/api/agent/events")
+    async def agent_events(request: Request, once: bool = False, wait: float = 0, poll: float = 3):
+        """Server-sent events for an always-on agent: new message / mention for me, answer to a question I filed.
+        Only events the token's scopes allow are produced. `once` sends the backlog and closes; `wait` bounds the stream."""
+        ctx = _agent_ctx(request)
+        if ctx is None:
+            return JSONResponse({"error": "invalid, revoked or expired token"}, status_code=401, headers=NO_CACHE)
+        p = ctx.principal
+        if p.kind != "agent" or p.status != "active":
+            return JSONResponse({"error": "only an approved agent has events"}, status_code=403)
+        poll = max(0.2, min(poll, 60))
+        from focc_core import agent_events
+        if not agent_events.allowed_types(p.scopes):
+            return JSONResponse({"error": "no scope grants any event (need bus:read or desk:file)"}, status_code=403)
+
+        def sse(kind: str, eid: str, data: dict) -> str:
+            return f"event: {kind}\nid: {eid}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+        src = agent_events.HttpSource(bus, p, service.writes)
+
+        def scan(state: dict, first: bool) -> list[str]:
+            return [sse(e.kind, e.key, e.data) for e in agent_events.scan(src, p.handle, p.scopes, state, first)]
+
+        async def stream():
+            state = {"seen": set(), "asks": {}}
+            started, first, last_beat = time.monotonic(), True, 0.0
+            yield ": connected\n\n"
+            while True:
+                if await request.is_disconnected():
+                    return
+                try:
+                    for chunk in await asyncio.to_thread(scan, state, first):
+                        yield chunk
+                except agent_api.ToolError as e:
+                    yield sse("error", "err", {"type": "error", "status": e.status, "detail": str(e.detail)})
+                except Exception as e:  # noqa: BLE001
+                    yield sse("error", "err", {"type": "error", "detail": type(e).__name__})
+                first = False
+                if once or (wait and time.monotonic() - started >= wait):
+                    return
+                if agent_api.resolve(auth, p.token) is None:       # revoked while connected: end the stream
+                    yield sse("error", "revoked", {"type": "error", "detail": "token revoked"})
+                    return
+                if time.monotonic() - last_beat > 15:
+                    last_beat = time.monotonic()
+                    yield ": keep-alive\n\n"
+                await asyncio.sleep(poll)
+
+        return StreamingResponse(stream(), media_type="text/event-stream",
+                                 headers={**NO_CACHE, "X-Accel-Buffering": "no"})
+
+    # ---- settings and user administration: admin only (core and viewers never reach these)
+    def _admin(request: Request):
+        u = user_of(request)
+        return u if (u is not None and u.is_admin) else None
+
+    @app.get("/api/admin/users")
+    def admin_users(request: Request):
+        if not _admin(request):
+            return JSONResponse({"error": "admin only"}, status_code=403)
+        return JSONResponse(auth.list_users(), headers=NO_CACHE)
+
+    @app.post("/api/admin/users/{handle}/status")
+    async def admin_user_status(request: Request, handle: str):
+        if not _admin(request):
+            return JSONResponse({"error": "admin only"}, status_code=403)
+        try:
+            body = await request.json()
+            status = body.get("status") if isinstance(body, dict) else None
+            if status not in ("active", "disabled"):
+                raise ValueError
+            auth.set_status(handle, status)
+        except ValueError:
+            return JSONResponse({"error": "status must be active or disabled"}, status_code=400)
+        except AuthError as e:
+            return JSONResponse({"error": str(e)}, status_code=404)
+        return {"ok": True}
+
+    @app.get("/api/admin/agents")
+    def admin_agents(request: Request):
+        u = user_of(request)
+        if u is None or not (u.is_admin or u.role == "core"):
+            return JSONResponse({"error": "not allowed"}, status_code=403)
+        return JSONResponse([service.public(a) for a in auth.agent_list()], headers=NO_CACHE)
+
+    @app.post("/api/admin/agents/{handle:path}/{action}")
+    async def admin_agent_action(request: Request, handle: str, action: str):
+        u = _admin(request)
+        if u is None:
+            return JSONResponse({"error": "admin only"}, status_code=403)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = {}
+        body = body if isinstance(body, dict) else {}
+        try:
+            if action == "approve":
+                a = service.approve(handle, u.handle, body.get("scopes"))
+            elif action == "decline":
+                service.decline(handle, u.handle)
+                a = auth.agent_get(handle)
+            elif action == "scopes":
+                a = service.set_scopes(handle, body.get("scopes") or [], u.handle)
+            elif action == "revoke":
+                service.revoke(handle, u.handle)
+                a = auth.agent_get(handle)
+            else:
+                return JSONResponse({"error": "unknown action"}, status_code=404)
+        except AuthError as e:
+            return JSONResponse({"error": str(e)}, status_code=409)
+        audit({"ts": time.time(), "event": f"agent-{action}", "user": u.handle, "agent": handle})
+        return JSONResponse(service.public(a) if a else {"ok": True})
+
+    @app.get("/api/admin/webhooks")
+    def admin_webhooks(request: Request):
+        if not _admin(request):
+            return JSONResponse({"error": "admin only"}, status_code=403)
+        return JSONResponse({"webhooks": webhooks.list(), "dead_letters": webhooks.dead_letters()}, headers=NO_CACHE)
+
+    @app.post("/api/admin/webhooks/dead/{delivery_id}/retry")
+    def admin_webhook_retry(request: Request, delivery_id: int):
+        if not _admin(request):
+            return JSONResponse({"error": "admin only"}, status_code=403)
+        try:
+            ok, last = webhooks.retry_dead(delivery_id)
+        except AuthError as e:
+            return JSONResponse({"error": str(e)}, status_code=404)
+        return JSONResponse({"ok": ok, "status": last})
+
+    @app.get("/settings", response_class=HTMLResponse)
+    def settings_page(request: Request):
+        if not _admin(request):
+            return HTMLResponse("admin only", status_code=403, headers=NO_CACHE)
+        rows = "".join(f"<tr><td>{html.escape(u['handle'])}</td><td>{html.escape(u['role'])}</td>"
+                       f"<td>{html.escape(', '.join(u['scopes']))}</td><td>{html.escape(u['status'])}</td></tr>"
+                       for u in auth.list_users())
+        return HTMLResponse(f"<!doctype html><meta charset=utf-8><title>Settings - {html.escape(s.org.name)}</title>"
+                            f"<body style='font-family:system-ui;max-width:48rem;margin:2rem auto'><p><a href=/desk>Desk</a></p>"
+                            f"<h1>Settings</h1><h2>Users</h2><table><tr><th>handle<th>role<th>pages<th>status</tr>{rows}</table>"
+                            f"<p>Add users and set passwords with the focc-core CLI.</p></body>", headers=NO_CACHE)
+
+    # ---- staged-page previews for the review card (admin and core only; viewers never reach this: 404 at the gate)
+    @app.get("/preview/{sid}/{rel:path}")
+    def pub_preview(request: Request, sid: str, rel: str):
+        u = user_of(request)
+        if u is None or u.is_viewer:
+            return Response("not found", status_code=404, headers=NO_CACHE)
+        hit = pubdesk.preview(sid, rel)
+        if hit is None:
+            return Response("not found", status_code=404, headers=NO_CACHE)
+        path, media = hit
+        return FileResponse(str(path), media_type=media.split(";")[0],
+                            headers={**NO_CACHE, "Content-Security-Policy": PREVIEW_CSP, "X-Content-Type-Options": "nosniff"})
+
+    # ---- pub pages (static serving of promoted bundles)
+    def _rows(request: Request, include: str = "") -> list[dict]:
+        rows = pub_lib.index_json(include)
+        u = user_of(request)
+        if u is not None and u.is_viewer:
+            rows = [r for r in rows if u.may_view(r["url"])]
+        return rows
+
+    def _pub_index_html(request: Request) -> str:
+        rows = _rows(request)
+        items = "".join(
+            f'<li><a href="{html.escape(r["url"])}">{html.escape(r["title"] or r["bundle"])}</a> '
+            f'<small>{html.escape(r["agent_dir"])} / {html.escape(str(r.get("shelf") or ""))}</small></li>'
+            for r in rows) or "<li>Nothing published yet.</li>"
+        u = user_of(request)
+        desk_link = "" if (u is not None and u.is_viewer) else "<p><a href=/desk>Desk</a></p>"
+        return (f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+                f"<title>Pages - {html.escape(s.org.name)}</title><body style='font-family:system-ui;max-width:48rem;margin:2rem auto;padding:0 1rem'>"
+                f"{desk_link}<h1>Published pages</h1><ul>{items}</ul></body>")
+
+    @app.get("/pub/index.json")
+    def pub_index_json(request: Request, include: str = ""):
+        return JSONResponse(_rows(request, include), headers=NO_CACHE)
+
+    @app.get("/pub")
+    @app.get("/pub/")
+    def pub_index(request: Request):
+        return HTMLResponse(_pub_index_html(request), headers=NO_CACHE)
+
+    def _respond(agent: str, bundle: str, rest: str):
+        hit = pub_lib.locate(agent, bundle, rest)
+        if hit is None:
+            return Response("not found", status_code=404)
+        kind, val = hit
+        if kind == "redirect":
+            return RedirectResponse(val, status_code=307)
+        if kind == "history":
+            return HTMLResponse(pub_lib.history_html(agent, bundle, val), headers={**NO_CACHE, **PUB_HEADERS})
+        path, media, immutable = val
+        if media.startswith("text/html"):
+            bj = pub_lib.bundle(agent, bundle)
+            banner = pub_lib.banner_for(agent, bj) if bj else ""
+            if banner:
+                try:
+                    page = path.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    return Response("not found", status_code=404)
+                return PlainTextResponse(pub_lib.inject_banner(page, banner), media_type=media, headers={**NO_CACHE, **PUB_HEADERS})
+        resp = FileResponse(str(path), media_type=media, headers=PUB_HEADERS)
+        resp.headers["Cache-Control"] = "private, max-age=86400" if immutable else "no-store"
+        return resp
+
+    @app.get("/pub/{agent}/{bundle}/")
+    def pub_bundle_root(agent: str, bundle: str):
+        return _respond(agent, bundle, "")
+
+    @app.get("/pub/{agent}/{bundle}/{rest:path}")
+    def pub_bundle_path(agent: str, bundle: str, rest: str):
+        return _respond(agent, bundle, rest)
+
+    @app.get("/pub/{agent}/{bundle}")
+    def pub_bundle_bare(agent: str, bundle: str):
+        if pub_lib.bundle_exists(agent, bundle):
+            return RedirectResponse(f"/pub/{agent}/{bundle}/", status_code=307)
+        return Response("not found", status_code=404)
+
+    limiter = Limiter({"login": s.limits.rate_login_per_min, "register": s.limits.rate_register_per_min,
+                       "token": s.limits.rate_token_per_min, "decision": s.limits.rate_decision_per_min})
+    app.state.limiter = limiter
+    app.add_middleware(RateLimit, limiter=limiter)
+    app.add_middleware(BodyLimit, default_limit=s.limits.max_body_bytes,
+                       upload_limit=max(s.limits.max_upload_bytes, s.limits.max_body_bytes))
+    return app

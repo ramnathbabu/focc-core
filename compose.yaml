@@ -1,0 +1,55 @@
+# FOCC instance stack: bus + desk from one image. Coolify-friendly (Docker Compose resource).
+# Only `desk` is meant to be reached from outside; Coolify's proxy routes the domain to desk:8600.
+# No host ports are published by default; for local testing add compose.local.yaml (see below).
+#
+# Instance selection: FOCC_INSTANCE names instances/<name>/ (config mounted read-only at /config);
+# FOCC_INSTANCE_DIR may point at any other directory holding <name>-os.toml.
+# Any setting can also be supplied or overridden by FOCC_* environment variables (they win over the file).
+
+x-focc-env: &focc-env
+  FOCC_CONFIG: /config/${FOCC_INSTANCE:-example}-os.toml
+  FOCC_PATHS_DATA_ROOT: /data
+  FOCC_URLS_BUS_URL: http://bus:8530
+  FOCC_AUTH_DESK_CLIENT_SCOPE: private          # desk reaches the bus across the internal network
+  # The next three are optional overrides; when unset (empty) the value in the instance TOML applies.
+  FOCC_AUTH_COOKIE_SECURE: ${FOCC_AUTH_COOKIE_SECURE:-}
+  FOCC_URLS_BASE_URL: ${FOCC_URLS_BASE_URL:-}
+  FOCC_PUSH_SUBJECT: ${FOCC_PUSH_SUBJECT:-}
+
+services:
+  bus:
+    image: focc-core:${FOCC_CORE_VERSION:-0.8.5}
+    build: { context: ./core }
+    restart: unless-stopped
+    environment:
+      <<: *focc-env
+      FOCC_ROLE: bus
+    volumes:
+      - focc-data:/data
+      - ${FOCC_INSTANCE_DIR:-./instances/${FOCC_INSTANCE:-example}}:/config:ro
+    networks: [internal]
+    expose: ["8530"]
+
+  desk:
+    image: focc-core:${FOCC_CORE_VERSION:-0.8.5}
+    build: { context: ./core }
+    restart: unless-stopped
+    depends_on:
+      bus: { condition: service_healthy }
+    environment:
+      <<: *focc-env
+      FOCC_ROLE: desk
+    volumes:
+      - focc-data:/data
+      - ${FOCC_INSTANCE_DIR:-./instances/${FOCC_INSTANCE:-example}}:/config:ro
+    networks: [internal]
+    expose: ["8600"]
+
+volumes:
+  focc-data:        # DB, VAPID key, secrets, users, pub pages, audit logs; back this up
+
+networks:
+  internal: {}
+
+# Local test only: publish the desk on loopback with the second file
+#   docker compose -f compose.yaml -f compose.local.yaml up -d --build

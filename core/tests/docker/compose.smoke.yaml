@@ -1,0 +1,6 @@
+# Local smoke override: loopback-only scratch ports, plain-http cookies.
+services:
+  bus:
+    ports: ["127.0.0.1:${SMOKE_BUS_PORT}:8530"]
+  desk:
+    ports: ["127.0.0.1:${SMOKE_DESK_PORT}:8600"]

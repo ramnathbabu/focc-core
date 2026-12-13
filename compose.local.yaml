@@ -1,0 +1,6 @@
+# Local testing: publish the desk on loopback only (never the bus). Use together with compose.yaml:
+#   docker compose -f compose.yaml -f compose.local.yaml up -d --build
+# FOCC_LOCAL_PORT changes the host port (default 8600).
+services:
+  desk:
+    ports: ["127.0.0.1:${FOCC_LOCAL_PORT:-8600}:8600"]

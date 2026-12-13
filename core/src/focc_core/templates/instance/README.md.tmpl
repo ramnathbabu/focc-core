@@ -1,0 +1,10 @@
+# __DISPLAY__ instance
+
+Configuration only; no code. Runs on a pinned focc-core release (see `core_requires` in `__NAME__-os.toml`).
+
+    export FOCC_CONFIG=$PWD/__NAME__-os.toml
+    focc-core init                                  # creates ./data, desk/admin secrets, VAPID keys
+    focc-core user-add <handle> --role admin            # prompts for a password
+    <core>/deploy/run.sh $PWD                       # bus on 127.0.0.1:8530, Desk on 127.0.0.1:8600
+
+Upgrade: see docs/PRODUCT.md in the core repo.

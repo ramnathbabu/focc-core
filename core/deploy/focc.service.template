@@ -1,0 +1,18 @@
+# systemd --user unit TEMPLATE (not installed by anything). Copy to ~/.config/systemd/user/focc-INSTANCE.service
+# after replacing the two placeholders, then: systemctl --user daemon-reload && systemctl --user enable --now focc-INSTANCE
+# Loopback only: put a TLS reverse proxy in front for the public origin.
+[Unit]
+Description=FOCC instance @INSTANCE@ (bus + Desk, loopback)
+After=network.target
+
+[Service]
+Type=simple
+Environment=FOCC_PYTHON=@CORE_DIR@/../.venv/bin/python
+ExecStart=@CORE_DIR@/deploy/run.sh @INSTANCE_DIR@
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

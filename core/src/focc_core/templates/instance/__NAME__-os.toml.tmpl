@@ -1,0 +1,41 @@
+# __DISPLAY__ instance configuration for focc-core. Everything that varies per organisation lives here.
+# Real secrets never go in this file (they are generated into secrets_dir by `focc-core init`).
+
+[instance]
+name = "__NAME__"
+core_requires = "__CORE_VERSION__"      # pinned core version: "0.1" accepts 0.1.x
+
+[org]
+name = "__DISPLAY__"
+slug = "__NAME__"
+timezone = "UTC"
+locale = "en"
+coordinator_label = "Coordinator"
+
+[urls]
+base_url = "__BASE_URL__"               # public origin (also the Web Push origin)
+bus_url  = "http://127.0.0.1:8530"
+cookie_domain = ""
+
+[paths]
+data_root = "./data"                    # per-instance runtime data; never committed
+
+[handles]
+coordinator = "__NAME__/coordinator"
+desk_sender = "console/desk"
+pub_editor  = "__NAME__/pub-editor"
+
+[tenants]
+allowed = ["__NAME__"]
+default = "__NAME__"
+hidden  = []
+
+[auth]
+cookie_secure = true
+agent_auth = "on"
+
+[presence]
+places = ["home", "office", "other"]
+
+[push]
+subject = "mailto:ops@example.invalid"
