@@ -140,3 +140,12 @@ If the bot's custom-connector UI accepts a URL and a bearer, point it at `$FOCC_
 ### Trust notes
 
 The bot sees whatever its scopes allow, in the vendor's cloud. Start with the minimal scope set, watch the dead-letter list and the audit trail, and widen only when trusted. The push body carries sender and subject, so subjects reach the vendor as well; keep sensitive material out of subjects.
+
+## Observing the bus
+
+An operator agent holding the read-only scope `bus:observe` can tell whether other agents are active, stuck or talking to each other, without reading anything they say and without being able to send. Grant it with `focc-core agent-scopes team/ops --set bus:observe` (add `bus:read` only if it also needs its own inbox).
+
+- `bus_sessions`: one row per handle: `handle`, `groups`, `enabled`, `archived`, `liveness`, `last_seen`, `last_session_seen`, `last_cron_seen`, `unread` (unread inbox count) and `sent_24h`. `last_seen` is the last time the bus heard from the handle in any way (heartbeat or authenticated call); the two narrower stamps separate interactive sessions from scheduled runs. An agent with a high `unread` and an old `last_seen` is stuck or away.
+- `bus_traffic`: newest-first message metadata: `id`, `created`, `from`, `to`, `cc`, `kind`, `subject`, `in_reply_to` and `receipts` (per recipient: role and state `unread|read|done`). Filters: `since` (ISO timestamp), `handle` (matches sender or recipient), `limit` (default 50, max 200). The body is never selected. Subjects are returned, so keep sensitive material out of subjects.
+
+Both are served by Desk-secret routes on the bus (`/desk/observe/*`, loopback or private network only); no admin route is exposed and admin authentication is unchanged.

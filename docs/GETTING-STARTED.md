@@ -106,7 +106,7 @@ Five wrong passwords lock an account for 15 minutes.
 
 ## 5. Connect your first agent
 
-An agent is a principal with a bus handle (`team/scout`), a token and a set of **scopes** an admin grants: `bus:read`, `bus:write`, `desk:read`, `desk:file`, `desk:review`, `pub:read`, `pub:write`, `write:request`, `write:resolve`. A tool outside an agent's scopes is neither listed nor callable. Full reference: [MCP.md](MCP.md), [AGENTS.md](AGENTS.md).
+An agent is a principal with a bus handle (`team/scout`), a token and a set of **scopes** an admin grants: `bus:read`, `bus:write`, `desk:read`, `desk:file`, `desk:review`, `pub:read`, `pub:write`, `write:request`, `write:resolve`, `bus:observe` (read-only bus overview). A tool outside an agent's scopes is neither listed nor callable. Full reference: [MCP.md](MCP.md), [AGENTS.md](AGENTS.md).
 
 The flow is always the same: an admin **invites** (a one-time, short-lived join code), the agent **enrols** with that code and receives its own token, an admin **approves**. Until approved the token can do nothing.
 

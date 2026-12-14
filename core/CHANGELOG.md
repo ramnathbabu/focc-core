@@ -1,5 +1,9 @@
 # focc-core changelog
 
+## Unreleased
+
+- New read-only agent scope `bus:observe` with two tools: `bus_sessions` (handle, groups, enabled, last_seen, unread count, messages sent in 24 h) and `bus_traffic` (message metadata with optional `since`, `handle`, `limit`). Neither returns a message body and the scope grants no send. Backed by Desk-secret bus routes `/desk/observe/sessions` and `/desk/observe/traffic`.
+
 ## 0.8.6
 
 - Release: no code change from 0.8.5. The empty-variable and `agent-provision --write-claude-mcp` data-root fixes listed under 0.8.5 are now also in every downstream deployment, which from this release builds straight from this repository's tags.
