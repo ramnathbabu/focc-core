@@ -50,6 +50,9 @@ CREATE TABLE IF NOT EXISTS agents (
   requested TEXT NOT NULL DEFAULT '[]', token_hash TEXT NOT NULL, ask_id TEXT, note TEXT,
   created_at REAL NOT NULL, approved_by TEXT, approved_at REAL, revoked_at REAL
 );
+CREATE TABLE IF NOT EXISTS watch_tokens (
+  handle TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, created_at REAL NOT NULL, revoked_at REAL
+);
 CREATE TABLE IF NOT EXISTS join_codes (
   code_hash TEXT PRIMARY KEY, handle TEXT NOT NULL, scopes TEXT NOT NULL, created_by TEXT NOT NULL,
   created_at REAL NOT NULL, expires_at REAL NOT NULL, used_at REAL
@@ -396,7 +399,47 @@ class AgentMixin:
             n = c.execute("UPDATE agents SET status='revoked', scopes='[]', revoked_at=? WHERE handle=? "
                           "AND status!='revoked'", (self.now(), handle)).rowcount
             self._audit(c, "agent-revoke", handle, by)
+            if c.execute("UPDATE watch_tokens SET revoked_at=? WHERE handle=? AND revoked_at IS NULL",
+                         (self.now(), handle)).rowcount:
+                self._audit(c, "watch-revoke", handle, f"{by}: with the agent")
         return bool(n)
+
+    # ---- watch tokens: a second credential for one active agent, good for the event stream and nothing else
+    def watch_issue(self, handle: str, by: str) -> str:
+        """Mint the agent's watch token (returned once, stored as sha256 only). One live token per handle."""
+        with self._c() as c:
+            c.execute("BEGIN IMMEDIATE")
+            a = c.execute("SELECT status FROM agents WHERE handle=?", (handle,)).fetchone()
+            if a is None or a["status"] != "active":
+                raise AuthError(f"{handle} is not an active agent")
+            w = c.execute("SELECT revoked_at FROM watch_tokens WHERE handle=?", (handle,)).fetchone()
+            if w is not None and w["revoked_at"] is None:
+                raise AuthError(f"{handle} already has a watch token; revoke it first (agent-watch-revoke)")
+            raw = "fw_" + secrets.token_urlsafe(32)
+            c.execute("INSERT OR REPLACE INTO watch_tokens(handle,hash,created_at,revoked_at) VALUES (?,?,?,NULL)",
+                      (handle, _h(raw), self.now()))
+            self._audit(c, "watch-issue", handle, by)
+        return raw
+
+    def watch_revoke(self, handle: str, by: str) -> bool:
+        with self._c() as c:
+            n = c.execute("UPDATE watch_tokens SET revoked_at=? WHERE handle=? AND revoked_at IS NULL",
+                          (self.now(), handle)).rowcount
+            self._audit(c, "watch-revoke", handle, by)
+        return bool(n)
+
+    def watch_exists(self, handle: str) -> bool:
+        with self._c() as c:
+            return c.execute("SELECT 1 FROM watch_tokens WHERE handle=? AND revoked_at IS NULL", (handle,)).fetchone() is not None
+
+    def watch_agent(self, raw: str | None) -> Agent | None:
+        """A live watch token -> its ACTIVE parent agent, else None (revoked token, or parent not active)."""
+        if not raw or not raw.startswith("fw_"):
+            return None
+        with self._c() as c:
+            r = c.execute("SELECT a.* FROM watch_tokens w JOIN agents a ON a.handle=w.handle "
+                          "WHERE w.hash=? AND w.revoked_at IS NULL AND a.status='active'", (_h(raw),)).fetchone()
+        return self._agent(r) if r else None
 
 
 class AuthStore(AgentMixin, _AuthStoreBase):

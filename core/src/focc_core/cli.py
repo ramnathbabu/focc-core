@@ -269,10 +269,37 @@ def cmd_agent_revoke(s: Settings, a) -> int:
     return 0
 
 
+def cmd_agent_watch_token(s: Settings, a) -> int:
+    """Host-only: mint the event-stream-only watch token for an active agent and write it to a new private file."""
+    auth = _auth(s)
+    target = Path(a.token_file)
+    if target.exists():
+        raise AuthError(f"{target} already exists; refusing to overwrite it")
+    if not target.parent.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+    if not os.access(target.parent, os.W_OK):
+        raise AuthError(f"{target.parent} is not writable")
+    token = auth.watch_issue(a.handle, "cli")
+    try:
+        _write_private(target, token + "\n", overwrite=False)
+    except BaseException:
+        auth.watch_revoke(a.handle, "cli:write-failed")     # never leave a live token nobody holds
+        raise
+    print(f"watch token for {a.handle} written to {target} (mode 600); it is valid only for GET /api/agent/events")
+    return 0
+
+
+def cmd_agent_watch_revoke(s: Settings, a) -> int:
+    print("revoked" if _auth(s).watch_revoke(a.handle, "cli") else f"{a.handle} had no live watch token")
+    return 0
+
+
 def cmd_agent_list(s: Settings, a) -> int:
-    for ag in _auth(s).agent_list():
+    auth = _auth(s)
+    for ag in auth.agent_list():
         want = f"  requested: {','.join(ag.requested)}" if ag.status == "pending" else ""
-        print(f"{ag.handle:28} {ag.status:8} {','.join(ag.scopes) or '-'}{want}")
+        watch = "  watch-token" if auth.watch_exists(ag.handle) else ""
+        print(f"{ag.handle:28} {ag.status:8} {','.join(ag.scopes) or '-'}{want}{watch}")
     return 0
 
 
@@ -466,6 +493,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("agent-approve"); p.add_argument("handle"); p.add_argument("--scopes", help="grant these instead of what was requested")
     p = sub.add_parser("agent-scopes"); p.add_argument("handle"); p.add_argument("--set", required=True)
     p = sub.add_parser("agent-revoke"); p.add_argument("handle")
+    p = sub.add_parser("agent-watch-token", help="host-only: mint an event-stream-only token for an active agent, into a new private file")
+    p.add_argument("handle"); p.add_argument("--token-file", required=True, metavar="PATH")
+    p = sub.add_parser("agent-watch-revoke"); p.add_argument("handle")
     sub.add_parser("agent-list")
     p = sub.add_parser("agent-webhook", help="admin: push events to a cloud bot (URL/bearer stored encrypted, write-only)")
     p.add_argument("handle"); p.add_argument("--url"); p.add_argument("--url-from-env", metavar="VAR")
@@ -503,7 +533,7 @@ def main(argv: list[str] | None = None) -> int:
               "user-passwd": cmd_user_passwd, "token-issue-readonly": cmd_token_issue, "token-revoke": cmd_token_revoke,
               "migrate": cmd_migrate, "agent-invite": cmd_agent_invite, "agent-approve": cmd_agent_approve, "connector-list": cmd_connector_list, "connector-revoke": cmd_connector_revoke,
               "write-requests": cmd_write_requests, "write-request-resolve": cmd_write_request_resolve, "agent-provision": cmd_agent_provision,
-              "agent-scopes": cmd_agent_scopes, "agent-revoke": cmd_agent_revoke, "agent-list": cmd_agent_list, "mcp-serve": cmd_mcp_serve, "agent-run": cmd_agent_run, "agent-webhook": cmd_agent_webhook, "agent-webhook-list": cmd_agent_webhook_list,
+              "agent-scopes": cmd_agent_scopes, "agent-revoke": cmd_agent_revoke, "agent-list": cmd_agent_list, "agent-watch-token": cmd_agent_watch_token, "agent-watch-revoke": cmd_agent_watch_revoke, "mcp-serve": cmd_mcp_serve, "agent-run": cmd_agent_run, "agent-webhook": cmd_agent_webhook, "agent-webhook-list": cmd_agent_webhook_list,
               "agent-webhook-retry": cmd_agent_webhook_retry, "agent-webhook-run": cmd_agent_webhook_run, "push-check": cmd_push_check}[a.cmd]
         return fn(s, a)
     except (AuthError, ConfigError) as e:

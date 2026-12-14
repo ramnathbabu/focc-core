@@ -370,10 +370,17 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
     oauth_routes.install(app, s, auth, oauth, service, cookie, audit)
 
     # ---- agent REST API: the same tools, scopes and tokens as MCP, for bots that do not speak MCP
-    def _agent_principal(request: Request):
+    def _bearer_raw(request: Request) -> str:
         h = request.headers.get("authorization", "")
-        raw = h[7:].strip() if h.lower().startswith("bearer ") else request.headers.get("x-agent-token", "").strip()
-        return agent_api.resolve(auth, raw)
+        return h[7:].strip() if h.lower().startswith("bearer ") else request.headers.get("x-agent-token", "").strip()
+
+    def _agent_principal(request: Request):
+        return agent_api.resolve(auth, _bearer_raw(request))
+
+    def _watch_principal(raw: str):
+        ag = auth.watch_agent(raw)
+        return agent_api.Principal("agent", handle=ag.handle, status=ag.status, scopes=frozenset(ag.scopes),
+                                   token=raw, via="watch") if ag else None
 
     def _agent_ctx(request: Request):
         p = _agent_principal(request)
@@ -408,15 +415,21 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
     async def agent_events(request: Request, once: bool = False, wait: float = 0, poll: float = 3):
         """Server-sent events for an always-on agent: new message / mention for me, answer to a question I filed.
         Only events the token's scopes allow are produced. `once` sends the backlog and closes; `wait` bounds the stream."""
-        ctx = _agent_ctx(request)
-        if ctx is None:
+        raw = _bearer_raw(request)
+        types = None
+        if raw.startswith("fw_"):           # a watch token: this endpoint only, message/mention/answer only, read straight from the bus db
+            p = _watch_principal(raw)
+            types = {"message", "mention", "answer"}
+        else:
+            ctx = _agent_ctx(request)
+            p = ctx.principal if ctx else None
+        if p is None:
             return JSONResponse({"error": "invalid, revoked or expired token"}, status_code=401, headers=NO_CACHE)
-        p = ctx.principal
         if p.kind != "agent" or p.status != "active":
             return JSONResponse({"error": "only an approved agent has events"}, status_code=403)
         poll = max(0.2, min(poll, 60))
         from focc_core import agent_events
-        if not agent_events.allowed_types(p.scopes):
+        if not (agent_events.allowed_types(p.scopes) & (types or set(agent_events.EVENT_TYPES))):
             return JSONResponse({"error": "no scope grants any event (need bus:read or desk:file)"}, status_code=403)
 
         def sse(kind: str, eid: str, data: dict) -> str:
@@ -425,7 +438,15 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
         src = agent_events.HttpSource(bus, p, service.writes)
 
         def scan(state: dict, first: bool) -> list[str]:
-            return [sse(e.kind, e.key, e.data) for e in agent_events.scan(src, p.handle, p.scopes, state, first)]
+            if p.via == "watch":
+                conn = service._bus_conn()
+                try:
+                    evs = agent_events.scan(agent_events.DbSource(conn, p.handle), p.handle, p.scopes, state, first, types)
+                finally:
+                    conn.close()
+            else:
+                evs = agent_events.scan(src, p.handle, p.scopes, state, first, types)
+            return [sse(e.kind, e.key, e.data) for e in evs]
 
         async def stream():
             state = {"seen": set(), "asks": {}}
@@ -444,7 +465,7 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
                 first = False
                 if once or (wait and time.monotonic() - started >= wait):
                     return
-                if agent_api.resolve(auth, p.token) is None:       # revoked while connected: end the stream
+                if (_watch_principal(p.token) if p.via == "watch" else agent_api.resolve(auth, p.token)) is None:       # revoked while connected: end the stream
                     yield sse("error", "revoked", {"type": "error", "detail": "token revoked"})
                     return
                 if time.monotonic() - last_beat > 15:
