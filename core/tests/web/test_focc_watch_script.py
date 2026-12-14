@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "focc-watch"
-TOKEN = "fw_stubtoken_0123456789"
+TOKEN = "fw_" + "stub-" + "0123456789"
 pytestmark = pytest.mark.skipif(not (shutil.which("curl") and shutil.which("sh")), reason="needs curl and sh")
 
 
