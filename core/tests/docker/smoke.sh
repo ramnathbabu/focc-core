@@ -28,7 +28,7 @@ trap cleanup EXIT
 echo "== build"
 "${DC[@]}" build --quiet || { bad "image build"; exit 1; }
 ok "image build"
-SIZE=$(docker image inspect "focc-core:${FOCC_CORE_VERSION:-0.8.5}" --format '{{.Size}}')
+SIZE=$(docker image inspect "focc-core:${FOCC_CORE_VERSION:-0.8.6}" --format '{{.Size}}')
 echo "image size: $((SIZE/1024/1024)) MB"
 
 echo "== up"
@@ -112,10 +112,10 @@ check "token POST refused" test "$(curl -s -o /dev/null -w '%{http_code}' -X POS
 rm -f "$JAR"
 
 echo "== secrets are not in the image"
-check "image has no desk-secret/vapid file" bash -c "! docker run --rm --entrypoint sh focc-core:${FOCC_CORE_VERSION:-0.8.5} -c 'ls /data/secrets 2>/dev/null | grep -q .'"
+check "image has no desk-secret/vapid file" bash -c "! docker run --rm --entrypoint sh focc-core:${FOCC_CORE_VERSION:-0.8.6} -c 'ls /data/secrets 2>/dev/null | grep -q .'"
 
 echo "== missing config is fatal"
-docker run --rm -e FOCC_CONFIG=/config/missing.toml "focc-core:${FOCC_CORE_VERSION:-0.8.5}" serve >/dev/null 2>&1; rc=$?
+docker run --rm -e FOCC_CONFIG=/config/missing.toml "focc-core:${FOCC_CORE_VERSION:-0.8.6}" serve >/dev/null 2>&1; rc=$?
 check "container refuses to start without its instance config (exit 78)" test "$rc" = 78
 
 echo

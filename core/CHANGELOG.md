@@ -1,5 +1,9 @@
 # focc-core changelog
 
+## 0.8.6
+
+- Release: no code change from 0.8.5. The empty-variable and `agent-provision --write-claude-mcp` data-root fixes listed under 0.8.5 are now also in every downstream deployment, which from this release builds straight from this repository's tags.
+
 ## 0.8.5
 
 - Dependencies: FastAPI 0.115.14 to 0.168.0 and Starlette 0.46.2 to 1.10.0 (covers the multipart rollover DoS CVE-2025-54121, the Range-header DoS CVE-2025-62727 and the later Starlette advisories that `pip-audit` reported against the old pins), http-ece 1.2.2, idna 3.22. `pip-audit` on the new `requirements.lock`: no known vulnerabilities.
