@@ -18,7 +18,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Stre
 from pydantic import BaseModel, ConfigDict, Field
 
 from focc_core.config import get_settings
-from focc_core.bus import asks as asks_mod, presence as presence_mod, auth_enroll, db, directory, mailbox, pub as pub_mod, pub_v2, readers as readers_mod, realtime
+from focc_core.bus import asks as asks_mod, presence as presence_mod, auth_enroll, db, directory, mailbox, observe as observe_mod, pub as pub_mod, pub_v2, readers as readers_mod, realtime
 
 from zoneinfo import ZoneInfo
 _TZ = ZoneInfo(get_settings().org.timezone)
@@ -2408,6 +2408,27 @@ def desk_queue(request: Request):
     c = _conn()
     try:
         return asks_mod.queue(c)
+    finally:
+        c.close()
+
+
+@app.get("/desk/observe/sessions")
+def desk_observe_sessions(request: Request):
+    _desk_guard(request)
+    c = _conn()
+    try:
+        return {"sessions": observe_mod.sessions(c)}
+    finally:
+        c.close()
+
+
+@app.get("/desk/observe/traffic")
+def desk_observe_traffic(request: Request, since: str | None = None, handle: str | None = None,
+                         limit: int | None = None):
+    _desk_guard(request)
+    c = _conn()
+    try:
+        return {"messages": observe_mod.traffic(c, since=since, handle=handle, limit=limit)}
     finally:
         c.close()
 
