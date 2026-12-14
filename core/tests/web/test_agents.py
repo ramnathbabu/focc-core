@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from focc_core import agent_api, config
 from focc_core.agents import AgentService
-from focc_core.auth.store import AuthError, AuthStore
+from focc_core.auth.store import AGENT_SCOPES, AuthError, AuthStore
 from focc_core.web.app import create_app
 
 PW = "correct horse battery"
@@ -32,6 +32,10 @@ class FakeBus:
                          "answered_recent": []}
         if url.endswith("/ask"):
             return 200, {"ask_id": "a9", "state": "open"}
+        if "/desk/observe/sessions" in url:
+            return 200, {"sessions": [{"handle": "team/x", "groups": [], "enabled": True, "unread": 0, "sent_24h": 0}]}
+        if "/desk/observe/traffic" in url:
+            return 200, {"messages": [{"id": "m1", "from": "team/x", "to": ["team/y"], "subject": "s"}]}
         if url.endswith("/presence"):
             return 200, {"people": {}}
         return 200, {"ok": True}
@@ -254,3 +258,21 @@ def test_cli_agent_lifecycle_and_stdio_mcp(env, tmp_path):
     assert run("agent-revoke", "team/cli").returncode == 0
     assert asyncio.run(listed(token)) == set()                                  # revoked: nothing listed
     assert "revoked" in run("agent-list").stdout
+
+
+def test_bus_observe_scope_lists_only_the_two_read_only_tools_and_leaks_no_body(env, client):
+    assert "bus:observe" in AGENT_SCOPES
+    env.s.secret("desk-secret").parent.mkdir(parents=True, exist_ok=True)
+    env.s.secret("desk-secret").write_text("test-desk-secret\n")
+    tok, _ = enroll(env, "team/watcher", ["bus:observe"])
+    assert tools(client, tok) == {"bus_sessions", "bus_traffic", "agent_status"}
+    plain, _ = enroll(env, "team/plain", ["bus:read"])
+    assert not {"bus_sessions", "bus_traffic"} & tools(client, plain)
+    denied = call(client, plain, "bus_traffic", {})
+    assert denied["result"]["isError"] is True
+    out = call(client, tok, "bus_traffic", {"limit": 5, "handle": "team/x"})
+    assert out["result"].get("isError") is not True
+    assert any(c[1].split("?")[0].endswith("/desk/observe/traffic") and "limit=5" in c[1] for c in env.bus.calls)
+    assert call(client, tok, "bus_sessions")["result"].get("isError") is not True
+    assert "body" not in json.dumps(out)
+

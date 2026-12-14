@@ -24,7 +24,7 @@ from argon2.exceptions import InvalidHashError, VerificationError
 ROLES = ("admin", "core", "viewer")
 LEGACY_ROLES = {"owner": "admin", "approver": "core", "member": "viewer"}   # 0.1/0.2 databases
 AGENT_SCOPES = ("bus:read", "bus:write", "desk:read", "desk:file", "desk:review", "pub:read", "pub:write",
-                "write:request", "write:resolve")
+                "write:request", "write:resolve", "bus:observe")
 AGENT_HANDLE_RE = re.compile(r"^[A-Za-z0-9._-]{1,40}/[A-Za-z0-9._-]{1,60}$")
 SCOPE_RE = re.compile(r"^/pub/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*/$")
 HANDLE_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{1,31}$")
