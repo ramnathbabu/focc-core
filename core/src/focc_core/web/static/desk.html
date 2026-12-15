@@ -71,7 +71,7 @@ details ul{margin:4px 0 0 18px}
 .mk.cos{background:var(--accent-bg);color:var(--accent)}
 #head .hrow{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}
 #head .hrow .btn.sm{flex-shrink:0;font-size:13px;padding:5px 10px;min-height:34px}
-.sid{font-size:12px;font-weight:500;color:var(--text-dim);font-family:ui-monospace,monospace}
+.sid{user-select:text;-webkit-user-select:text;cursor:text;font-size:12px;font-weight:500;color:var(--text-dim);font-family:ui-monospace,monospace}
 #h1 .sub{display:block;margin-top:1px}
 #h1 .kb{font-size:12.5px;font-weight:400;color:var(--text-dim)}
 .checked{font-size:12.5px;margin-top:3px;color:var(--text-dim)}
@@ -215,7 +215,7 @@ function istTime(ts){ try{ return new Date(ts).toLocaleTimeString('en-GB',{timeZ
 function agoText(ts){ var m=Math.max(0,Math.round((Date.now()-new Date(ts).getTime())/60000)); if(m<1) return 'just now'; if(m<60) return m+' min ago'; if(m<1440) return Math.round(m/60)+' h ago'; return Math.round(m/1440)+' d ago'; }
 function age(ts){ var m=Math.max(0,Math.round((Date.now()-new Date(ts).getTime())/60000)); if(m<60) return m+'m'; if(m<1440) return Math.round(m/60)+'h'; return Math.round(m/1440)+'d'; }
 function short(h){ return String(h||'').split('/').pop(); }
-function sid(a){ return String(a.ask_id).slice(-6); }
+function sid(a){ return a.short_id||String(a.ask_id).slice(-6); }
 function optLabel(a,key){ var o=(a.options||[]).filter(function(x){return x.key===key;})[0]; return o?(key+'. '+o.label):key; }
 
 var P={people:{},devices:{}};
@@ -320,7 +320,7 @@ function stateRow(a,n,answered){
   var st=answered?(a.cos_ack?'<span class="ack ok sm">✓ acted</span>':'<span class="ack wait sm">⏳ not picked up</span>'):('<span class="b">'+esc(a.state)+'</span>');
   return '<button class="row" data-id="'+esc(a.ask_id)+'"><span class="rn">'+(answered?'✓':'#'+n)+'</span>'
     +'<span class="rp" title="priority">P'+esc(prio(a))+'</span>'+chip+'<span class="b ven">'+esc(a.venture)+'</span>'
-    +'<span class="rt">'+esc(a.title)+'</span>'+'<span class="b agent" title="'+esc(a.from_handle)+'">'+esc(short(a.from_handle))+'</span>'+st+'</button>';
+    +'<span class="rt">'+esc(a.title)+'</span><span class="sid" title="card id">'+esc(sid(a))+'</span>'+'<span class="b agent" title="'+esc(a.from_handle)+'">'+esc(short(a.from_handle))+'</span>'+st+'</button>';
 }
 
 function renderList(){
@@ -336,7 +336,7 @@ function renderList(){
 
 function renderAnswered(a){
   var an=a.answer||{};
-  var h='<div class="card" data-id="'+esc(a.ask_id)+'"><div class="badges">'+badges(a).replace(/<span class="b date">[^<]*<\/span>|<span class="b blk">[^<]*<\/span>/,'')+'</div><h2 class="title">'+esc(a.title)+'</h2>'
+  var h='<div class="card" data-id="'+esc(a.ask_id)+'"><div class="badges">'+badges(a).replace(/<span class="b date">[^<]*<\/span>|<span class="b blk">[^<]*<\/span>/,'')+'<span class="sid" title="card id: quote this in chat">'+esc(sid(a))+'</span></div><h2 class="title">'+esc(a.title)+'</h2>'
    +'<div class="lbl">Your answer · '+esc(ist(an.answered_at))+'</div><div class="eist">'+answerText(a)+'</div>'
    +(an.comment?'<div class="lbl">Your comment</div><div class="why-rec">'+esc(an.comment)+'</div>':'')
    +'<div class="lbl">__COORD__</div>'+ackLine(a)
@@ -385,7 +385,7 @@ function render(){
       +((rv.rulings||[]).length?'<div class="inner"><b>Rulings</b><ul>'+rv.rulings.map(function(c){return '<li>'+esc(c)+'</li>';}).join('')+'</ul></div>':'')+'</details>'; }
   cos+='</div>';
   var h='<div class="card'+(dis?' disagree':'')+'" data-id="'+esc(a.ask_id)+'">'
-   +'<div class="badges">'+badges(a)+'</div><h2 class="title">'+esc(a.title)+'</h2>'
+   +'<div class="badges">'+badges(a)+'<span class="sid" title="card id: quote this in chat">'+esc(sid(a))+'</span></div><h2 class="title">'+esc(a.title)+'</h2>'
    +'<div class="lbl">The problem</div><div class="eist">'+esc(a.problem_eist)+'</div>'
    +'<details><summary>Technical details</summary><div class="inner">'+esc(a.problem)+'</div></details>'
    +'<div class="lbl">Options</div><div class="opts">'+a.options.map(function(o){return opt(a,o,pre);}).join('')

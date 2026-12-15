@@ -170,7 +170,7 @@ def t_bus_traffic(c: Ctx, a: dict):
 
 
 def _brief(x: dict) -> dict:
-    return {k: x.get(k) for k in ("ask_id", "title", "venture", "from_handle", "state", "blocking", "reversible",
+    return {"short_id": str(x.get("ask_id") or "")[-6:]} | {k: x.get(k) for k in ("ask_id", "title", "venture", "from_handle", "state", "blocking", "reversible",
                                   "needed_by", "created_at", "priority")}
 
 
@@ -186,10 +186,16 @@ def t_desk_list(c: Ctx, a: dict):
 
 def t_desk_show(c: Ctx, a: dict):
     q = c.bus.call("GET", "/desk/queue", desk=True)
-    for x in list(q.get("asks", [])) + list(q.get("answered_recent", [])):
-        if x.get("ask_id") == a["ask_id"]:
-            return x
-    raise ToolError(404, "no such ask on the Desk")
+    every = list(q.get("asks", [])) + list(q.get("answered_recent", []))
+    want = str(a["ask_id"]).strip().lstrip("#")
+    hits = [x for x in every if x.get("ask_id") == want]
+    if not hits and want:
+        hits = [x for x in every if str(x.get("ask_id") or "").endswith(want)]
+    if len({x.get("ask_id") for x in hits}) > 1:
+        raise ToolError(409, "ambiguous short id, matches: " + ", ".join(sorted({x["ask_id"] for x in hits})))
+    if not hits:
+        raise ToolError(404, "no such ask on the Desk")
+    return hits[0] | {"short_id": str(hits[0].get("ask_id") or "")[-6:]}
 
 
 ASK_KEYS = ("title", "venture", "problem", "problem_eist", "options", "recommended", "recommended_why", "blocking",
@@ -332,7 +338,7 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("desk_list", "desk:read", "agent", "List open Decision Desk questions and recent answers (brief form).",
          {"mine_only": _b("only questions you filed")}, (), t_desk_list),
     Tool("desk_show", "desk:read", "agent", "Show one Desk question in full, including any answer.",
-         {"ask_id": _s("ask id")}, ("ask_id",), t_desk_show),
+         {"ask_id": _s("ask id, or its short id: the last 6 characters")}, ("ask_id",), t_desk_show),
     Tool("desk_file", "desk:file", "agent", "File a question on the Decision Desk (it is attributed to you).",
          ASK_PROPS, ("title", "venture", "problem", "problem_eist", "options", "recommended", "recommended_why", "blocking"), t_desk_file),
     Tool("desk_review", "desk:review", "agent", "Review a Desk question (coordinator second opinion). The bus only accepts this from the coordinator handle.",
