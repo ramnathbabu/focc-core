@@ -3,7 +3,7 @@
 
 [instance]
 name = "example"
-core_requires = "0.8"                   # pinned focc-core release line
+core_requires = "0.9"                   # pinned focc-core release line
 
 [org]
 name = "Example Org"

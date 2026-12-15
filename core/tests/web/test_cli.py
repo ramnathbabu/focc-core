@@ -20,7 +20,7 @@ def test_new_instance_creates_config_only_from_template(tmp_path):
     assert not list(d.rglob("*.py")), "instances hold configuration, never code"
     from focc_core import config
     s = config.load(d / "widgets-os.toml")
-    assert s.org.name == "Widgets Co" and s.instance.core_requires == "0.8" and s.handles.coordinator == "widgets/coordinator"
+    assert s.org.name == "Widgets Co" and s.instance.core_requires == "0.9" and s.handles.coordinator == "widgets/coordinator"
     assert run("new-instance", "widgets", "--dest", str(tmp_path / "instances")).returncode == 2   # no overwrite
 
 

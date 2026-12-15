@@ -1,6 +1,10 @@
 # focc-core changelog
 
-## 0.9.0
+## 0.9.1
+
+- Release fix: 0.9.0 was tagged with the version unchanged in `core/VERSION` and the Dockerfile, and with the example instance still pinned to the 0.8 line; CI caught it. Use 0.9.1. Instances pin `core_requires = "0.9"` to run this line.
+
+## 0.9.0 (do not deploy; superseded by 0.9.1)
 
 Agent observability and zero-token wake-ups.
 
