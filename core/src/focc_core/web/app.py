@@ -30,7 +30,7 @@ from focc_core.web.limits import BodyLimit, Limiter, RateLimit
 from focc_core.pub_desk import PREVIEW_CSP, PubDesk, PubDeskError
 from focc_core.webhooks import WebhookService
 from focc_core.config import Settings
-from focc_core.web import pub_lib
+from focc_core.web import admin_bus, pub_lib
 from focc_core.web.desk_client import BusDesk, DeskError
 from focc_core.web.push import PushStore
 
@@ -554,6 +554,18 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
             return JSONResponse({"error": str(e)}, status_code=404)
         return JSONResponse({"ok": ok, "status": last})
 
+    @app.get("/api/admin/bus")
+    def admin_bus_json(request: Request):
+        if not _admin(request):
+            return JSONResponse({"error": "admin only"}, status_code=403, headers=NO_CACHE)
+        return JSONResponse(admin_bus.collect(auth, bus), headers=NO_CACHE)
+
+    @app.get("/admin", response_class=HTMLResponse)
+    def admin_bus_page(request: Request):
+        if not _admin(request):
+            return HTMLResponse("admin only", status_code=403, headers=NO_CACHE)
+        return HTMLResponse(admin_bus.render(admin_bus.collect(auth, bus), s.org.name), headers=NO_CACHE)
+
     @app.get("/settings", response_class=HTMLResponse)
     def settings_page(request: Request):
         if not _admin(request):
@@ -562,7 +574,7 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
                        f"<td>{html.escape(', '.join(u['scopes']))}</td><td>{html.escape(u['status'])}</td></tr>"
                        for u in auth.list_users())
         return HTMLResponse(f"<!doctype html><meta charset=utf-8><title>Settings - {html.escape(s.org.name)}</title>"
-                            f"<body style='font-family:system-ui;max-width:48rem;margin:2rem auto'><p><a href=/desk>Desk</a></p>"
+                            f"<body style='font-family:system-ui;max-width:48rem;margin:2rem auto'><p><a href=/desk>Desk</a> &middot; <a href=/admin>Bus admin</a></p>"
                             f"<h1>Settings</h1><h2>Users</h2><table><tr><th>handle<th>role<th>pages<th>status</tr>{rows}</table>"
                             f"<p>Add users and set passwords with the focc-core CLI.</p></body>", headers=NO_CACHE)
 
