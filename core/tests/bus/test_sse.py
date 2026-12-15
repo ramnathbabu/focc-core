@@ -53,15 +53,15 @@ def _free_port() -> int:
 
 
 @pytest.fixture
-def live_server():
+def live_server(monkeypatch):
     """Boot a real busd uvicorn server on an ephemeral port with an isolated DB.
     Yields (base_url, db_path). Torn down after the test."""
     import uvicorn
 
     db_dir = tempfile.mkdtemp()
     db_path = os.path.join(db_dir, "bus.db")
-    os.environ["BUSD_DB"] = db_path
-    os.environ["BUSD_ADMIN_SECRET"] = "test-admin-secret"
+    monkeypatch.setenv("BUSD_DB", db_path)
+    monkeypatch.setenv("BUSD_ADMIN_SECRET", "test-admin-secret")
 
     import importlib
     from focc_core.bus import db as dbmod
@@ -231,9 +231,9 @@ def test_sse_periodic_heartbeat(monkeypatch):
     import uvicorn
 
     db_dir = tempfile.mkdtemp()
-    os.environ["BUSD_DB"] = os.path.join(db_dir, "bus.db")
-    os.environ["BUSD_ADMIN_SECRET"] = "s"
-    os.environ["BUSD_SSE_HEARTBEAT_S"] = "0.2"   # honored by the endpoint
+    monkeypatch.setenv("BUSD_DB", os.path.join(db_dir, "bus.db"))
+    monkeypatch.setenv("BUSD_ADMIN_SECRET", "s")
+    monkeypatch.setenv("BUSD_SSE_HEARTBEAT_S", "0.2")   # honored by the endpoint
 
     from focc_core.bus import db as dbmod
     importlib.reload(dbmod)
@@ -274,7 +274,6 @@ def test_sse_periodic_heartbeat(monkeypatch):
     finally:
         server.should_exit = True
         thread.join(timeout=10)
-        os.environ.pop("BUSD_SSE_HEARTBEAT_S", None)
 
 
 def test_sse_cleanup_no_queue_leak(live_server):
