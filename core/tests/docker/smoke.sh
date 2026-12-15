@@ -5,10 +5,11 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
+FOCC_CORE_VERSION="${FOCC_CORE_VERSION:-$(cat "$REPO/core/VERSION")}"; export FOCC_CORE_VERSION
 P=focccore-smoke
 export SMOKE_DESK_PORT="${SMOKE_DESK_PORT:-18730}" SMOKE_BUS_PORT="${SMOKE_BUS_PORT:-18731}"
 CFG=$(mktemp -d)
-printf '[instance]\nname = "smoke"\ncore_requires = "0.8"\n[roster]\nusers = [{handle = "olive", role = "admin"}, {handle = "vic", role = "viewer", scopes = ["/pub/vic/"]}]\n[org]\nname = "Smoke"\nslug = "smoke"\n' > "$CFG/smoke-os.toml"
+printf '[instance]\nname = "smoke"\ncore_requires = "%s"\n[roster]\nusers = [{handle = "olive", role = "admin"}, {handle = "vic", role = "viewer", scopes = ["/pub/vic/"]}]\n[org]\nname = "Smoke"\nslug = "smoke"\n' "${FOCC_CORE_VERSION%.*}" > "$CFG/smoke-os.toml"
 chmod 755 "$CFG"; chmod 644 "$CFG/smoke-os.toml"      # the container user (uid 10001) must be able to read it
 export FOCC_AUTH_COOKIE_SECURE=false FOCC_INSTANCE=smoke FOCC_INSTANCE_DIR="$CFG"
 DC=(docker compose -p "$P" -f "$REPO/compose.yaml" -f "$HERE/compose.smoke.yaml")
@@ -28,7 +29,7 @@ trap cleanup EXIT
 echo "== build"
 "${DC[@]}" build --quiet || { bad "image build"; exit 1; }
 ok "image build"
-SIZE=$(docker image inspect "focc-core:${FOCC_CORE_VERSION:-0.8.6}" --format '{{.Size}}')
+SIZE=$(docker image inspect "focc-core:${FOCC_CORE_VERSION}" --format '{{.Size}}')
 echo "image size: $((SIZE/1024/1024)) MB"
 
 echo "== up"
@@ -112,10 +113,10 @@ check "token POST refused" test "$(curl -s -o /dev/null -w '%{http_code}' -X POS
 rm -f "$JAR"
 
 echo "== secrets are not in the image"
-check "image has no desk-secret/vapid file" bash -c "! docker run --rm --entrypoint sh focc-core:${FOCC_CORE_VERSION:-0.8.6} -c 'ls /data/secrets 2>/dev/null | grep -q .'"
+check "image has no desk-secret/vapid file" bash -c "! docker run --rm --entrypoint sh focc-core:${FOCC_CORE_VERSION} -c 'ls /data/secrets 2>/dev/null | grep -q .'"
 
 echo "== missing config is fatal"
-docker run --rm -e FOCC_CONFIG=/config/missing.toml "focc-core:${FOCC_CORE_VERSION:-0.8.6}" serve >/dev/null 2>&1; rc=$?
+docker run --rm -e FOCC_CONFIG=/config/missing.toml "focc-core:${FOCC_CORE_VERSION}" serve >/dev/null 2>&1; rc=$?
 check "container refuses to start without its instance config (exit 78)" test "$rc" = 78
 
 echo

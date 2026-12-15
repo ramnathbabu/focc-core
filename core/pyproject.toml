@@ -1,6 +1,6 @@
 [project]
 name = "focc-core"
-version = "0.9.1"
+version = "0.9.2"
 description = "FOCC core: bus, Decision Desk and pub pages (generic, config-driven)"
 requires-python = ">=3.12"
 license = {text = "Apache-2.0"}
