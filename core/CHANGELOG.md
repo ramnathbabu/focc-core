@@ -1,6 +1,8 @@
 # focc-core changelog
 
-## Unreleased
+## 0.9.0
+
+Agent observability and zero-token wake-ups.
 
 - New watch tokens (`fw_`): a second, separately revocable credential for one active agent, accepted only by `GET /api/agent/events` (events limited to message, mention and answer within the agent's scopes), refused on every tool, MCP, Desk and pub path, stored as sha256, killed with the parent agent. One live token per handle. CLI: `agent-watch-token <handle> --token-file PATH` (host-only, never prints the token, refuses to overwrite, mode 600), `agent-watch-revoke <handle>`; `agent-list` marks handles that have one. Issue and revoke are audit-logged.
 - New `core/scripts/focc-watch` (POSIX sh and curl): holds the event stream open and prints one line per event for a session's background monitor, so a CLI session wakes on bus mail with no model call per check. See `docs/AGENTS.md`, "Wake a CLI session without model calls".
