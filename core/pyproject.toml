@@ -27,7 +27,7 @@ Homepage = "https://github.com/ramnathbabu/focc-core"
 Issues = "https://github.com/ramnathbabu/focc-core/issues"
 
 [project.optional-dependencies]
-dev = ["pytest==8.*"]
+dev = ["pytest==8.*", "pytest-xdist==3.*"]
 
 [project.scripts]
 focc-core = "focc_core.cli:main"
