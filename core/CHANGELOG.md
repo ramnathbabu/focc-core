@@ -1,5 +1,12 @@
 # focc-core changelog
 
+## Unreleased
+
+- New watch tokens (`fw_`): a second, separately revocable credential for one active agent, accepted only by `GET /api/agent/events` (events limited to message, mention and answer within the agent's scopes), refused on every tool, MCP, Desk and pub path, stored as sha256, killed with the parent agent. One live token per handle. CLI: `agent-watch-token <handle> --token-file PATH` (host-only, never prints the token, refuses to overwrite, mode 600), `agent-watch-revoke <handle>`; `agent-list` marks handles that have one. Issue and revoke are audit-logged.
+- New `core/scripts/focc-watch` (POSIX sh and curl): holds the event stream open and prints one line per event for a session's background monitor, so a CLI session wakes on bus mail with no model call per check. See `docs/AGENTS.md`, "Wake a CLI session without model calls".
+- New read-only agent scope `bus:observe` with two tools: `bus_sessions` (handle, groups, enabled, last_seen, unread count, messages sent in 24 h) and `bus_traffic` (message metadata with optional `since`, `handle`, `limit`). Neither returns a message body and the scope grants no send. Backed by Desk-secret bus routes `/desk/observe/sessions` and `/desk/observe/traffic`.
+- New read-only bus admin page `/admin` on the Desk (admin role only; 403 for others, login redirect when signed out) with a JSON twin `GET /api/admin/bus`: agents (status, scopes, groups, liveness, unread, sent in 24 h, watch-token present), groups with members, people, and the last 100 messages as metadata only (never bodies). Reads through the Desk-secret observe routes; no new bus route and no change to admin auth. Linked from `/settings`.
+
 ## 0.8.6
 
 - Release: no code change from 0.8.5. The empty-variable and `agent-provision --write-claude-mcp` data-root fixes listed under 0.8.5 are now also in every downstream deployment, which from this release builds straight from this repository's tags.

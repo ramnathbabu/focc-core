@@ -160,6 +160,15 @@ def t_presence(c: Ctx, a: dict):
     return c.bus.call("GET", "/presence", agent=c.principal)
 
 
+def t_bus_sessions(c: Ctx, a: dict):
+    return c.bus.call("GET", "/desk/observe/sessions", desk=True)["sessions"]
+
+
+def t_bus_traffic(c: Ctx, a: dict):
+    return c.bus.call("GET", "/desk/observe/traffic", desk=True,
+                      params={"since": a.get("since"), "handle": a.get("handle"), "limit": a.get("limit")})["messages"]
+
+
 def _brief(x: dict) -> dict:
     return {k: x.get(k) for k in ("ask_id", "title", "venture", "from_handle", "state", "blocking", "reversible",
                                   "needed_by", "created_at", "priority")}
@@ -313,6 +322,13 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("bus_done", "bus:write", "agent", "Mark one of your inbox messages done, optionally with a reply.",
          {"id": _s("message id"), "reply": _s("optional reply text")}, ("id",), t_bus_done),
     Tool("presence", "bus:read", "agent", "Who is at screen or away (advises whether to ping or batch questions).", {}, (), t_presence),
+    Tool("bus_sessions", "bus:observe", "agent",
+         "Read-only: every agent handle with groups, enabled, last_seen, unread count and messages sent in 24 h. No message content.",
+         {}, (), t_bus_sessions),
+    Tool("bus_traffic", "bus:observe", "agent",
+         "Read-only: recent message metadata (id, created, from, to, cc, kind, subject, in_reply_to, receipts). Never the body.",
+         {"since": _s("ISO timestamp"), "handle": _s("only messages from or to this handle"),
+          "limit": _i("max messages (default 50, max 200)")}, (), t_bus_traffic),
     Tool("desk_list", "desk:read", "agent", "List open Decision Desk questions and recent answers (brief form).",
          {"mine_only": _b("only questions you filed")}, (), t_desk_list),
     Tool("desk_show", "desk:read", "agent", "Show one Desk question in full, including any answer.",

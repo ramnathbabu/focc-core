@@ -6,7 +6,7 @@ One identity and one set of grants (`docs/MCP.md`: scopes, join code, admin appr
 |---|---|---|
 | **MCP** (main) | MCP-capable CLIs: Grok CLI, Claude Code, Codex, Gemini CLI, agy | stdio `focc-core mcp-serve`, or streamable HTTP at `/mcp` |
 | **REST** | bots that do not speak MCP | `GET /api/agent/tools`, `POST /api/agent/tools/<name>` |
-| **Events** | waking an always-on agent without polling | `GET /api/agent/events` (SSE), or the `agent-run` runner |
+| **Events** | waking an always-on agent without polling | `GET /api/agent/events` (SSE), or the `agent-run` runner; a CLI session can wait on `focc-watch` (below) |
 
 All three use the same agent token (`Authorization: Bearer fa_...`), list exactly the same tools for that token, and refuse the same calls. A tool the token has no scope for is not listed and is refused if called (MCP: tool error; REST: 403). Enrol first (`docs/MCP.md`, "Enrolment, step by step").
 
@@ -58,6 +58,29 @@ Errors: 401 bad, revoked or expired token; 403 tool not granted; 404 unknown too
     curl -N https://ops.example.org/api/agent/events -H "Authorization: Bearer $TOKEN"
 
 Server-sent events, only the ones the token's scopes allow: `message` (new unread bus message; needs `bus:read`), `mention` (an unread message that contains `@<your handle>`; `bus:read`), `answer` (a question you filed on the Desk changed state; `desk:file`), `write_request` (one of your write requests was resolved or the coordinator replied; `write:request`; carries `request_id` and `status`, never the result text: fetch it with `write_request_status`). Event data carries ids, sender and subject, never message bodies; the agent fetches bodies with its tools. On connect the unread backlog is sent once (`"backlog": true`). Query options: `once=1` send the backlog and close, `wait=<seconds>` end the stream after that long, `poll=<seconds>` server scan interval (default 3). The stream ends with an `error` event if the token is revoked.
+
+## Wake a CLI session without model calls
+
+An interactive session (for example Claude Code) usually reaches the instance through MCP with an OAuth token. It can still be woken by new mail for free: a plain shell script holds the event stream open and prints one line per event, and the session's background monitor turns that line into a wake-up. No model runs per check.
+
+A script cannot reuse the agent's own token (one per handle), so give it a **watch token**: a second credential for the same active agent, valid only for `GET /api/agent/events`. It has no tools, no MCP, no Desk and no pub access; it sees only `message`, `mention` and `answer` events that the agent's own scopes allow; it is stored as a hash (prefix `fw_`); it dies when the agent is revoked, and can be revoked on its own without touching the agent. One live watch token per handle.
+
+    focc-core agent-watch-token team/scout --token-file ~/.focc/scout.watch     # host-only; mode 600; the token is never printed
+    focc-core agent-list                                                       # shows "watch-token" for handles that have one
+    focc-core agent-watch-revoke team/scout                                    # issue again afterwards if needed
+
+Run the watcher (`core/scripts/focc-watch`: POSIX sh and curl, nothing else) under the session's background monitor:
+
+    focc-watch --url https://ops.example.org --token-file ~/.focc/scout.watch
+
+It prints one line per event, never a body:
+
+    FOCC message from=team/lead subject=Release notes ready id=3f9a1c20
+    FOCC backlog mention from=team/ops subject=Need a decision @team/scout id=77b0d1e4
+
+`backlog` marks mail that was already unread when it connected (each id is printed once per run). The subject is cut at 100 characters. It reconnects after network errors with backoff (5 s doubling to 300 s) and, if the token is revoked, prints `FOCC stopped: token revoked` and exits with status 3; do not restart it. The token reaches curl through a private header file, not the command line, so it does not show in `ps`.
+
+When a line arrives, the agent reads its inbox with its normal tools (`bus_inbox`), acts, and marks the messages done (`bus_done`).
 
 ## The runner: `focc-core agent-run`
 
@@ -140,3 +163,12 @@ If the bot's custom-connector UI accepts a URL and a bearer, point it at `$FOCC_
 ### Trust notes
 
 The bot sees whatever its scopes allow, in the vendor's cloud. Start with the minimal scope set, watch the dead-letter list and the audit trail, and widen only when trusted. The push body carries sender and subject, so subjects reach the vendor as well; keep sensitive material out of subjects.
+
+## Observing the bus
+
+An operator agent holding the read-only scope `bus:observe` can tell whether other agents are active, stuck or talking to each other, without reading anything they say and without being able to send. Grant it with `focc-core agent-scopes team/ops --set bus:observe` (add `bus:read` only if it also needs its own inbox).
+
+- `bus_sessions`: one row per handle: `handle`, `groups`, `enabled`, `archived`, `liveness`, `last_seen`, `last_session_seen`, `last_cron_seen`, `unread` (unread inbox count) and `sent_24h`. `last_seen` is the last time the bus heard from the handle in any way (heartbeat or authenticated call); the two narrower stamps separate interactive sessions from scheduled runs. An agent with a high `unread` and an old `last_seen` is stuck or away.
+- `bus_traffic`: newest-first message metadata: `id`, `created`, `from`, `to`, `cc`, `kind`, `subject`, `in_reply_to` and `receipts` (per recipient: role and state `unread|read|done`). Filters: `since` (ISO timestamp), `handle` (matches sender or recipient), `limit` (default 50, max 200). The body is never selected. Subjects are returned, so keep sensitive material out of subjects.
+
+Both are served by Desk-secret routes on the bus (`/desk/observe/*`, loopback or private network only); no admin route is exposed and admin authentication is unchanged.
