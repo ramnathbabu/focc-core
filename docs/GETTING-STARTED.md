@@ -277,7 +277,7 @@ The second line deletes the current data; only run it when you mean to replace i
 4. `docker compose -f compose.yaml -f compose.local.yaml up -d --build` (use the files you normally use). The entrypoint runs `migrate`, which upgrades schemas in place and repairs known old states; run it by hand with `docker compose exec desk focc-core migrate`.
 5. `curl -s http://127.0.0.1:8600/healthz` shows the new version.
 
-**Roll back**: check out the previous tag, restore the previous `core_requires`, rebuild. Migrations only add; if a release misbehaves badly, restore the pre-upgrade backup.
+**Roll back**: check out the previous tag, restore the previous `core_requires`, rebuild. An instance pins `core_requires` to a release line, so rolling back across a line (for example 0.9.x to 0.8.x) also needs the pin set back to the older line; otherwise the container refuses to start. Migrations only add; if a release misbehaves badly, restore the pre-upgrade backup.
 
 ## 10. Troubleshooting
 

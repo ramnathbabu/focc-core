@@ -1,5 +1,11 @@
 # focc-core changelog
 
+## Unreleased
+
+- Desk: every card shows its short id (the last 6 characters of the ask id, small, muted, selectable) in the list and in the card view. `/api/desk.json`, `desk_list` and `desk_show` return `short_id`, and `desk_show` accepts a short id (unique suffix match; 409 if ambiguous).
+- Tests: opt-in parallel runs. `FOCC_TEST_WORKERS` (1-5 or `auto`, capped at 5) makes `core/tests/run-full.sh` run pytest with `pytest-xdist` (`-n N --dist loadfile`); serial stays the default and CI does not enable it. SSE tests no longer leak `BUSD_*` environment variables between tests.
+- Docs: rolling back across a release line (0.9.x to 0.8.x) also needs `core_requires` set back, or the container refuses to start.
+
 ## 0.9.2
 
 - Release fix: the docker smoke test hard-coded the 0.8.6 image and a 0.8 instance pin, so 0.9.1's stack check failed in CI. smoke.sh now reads `core/VERSION`; `test_versions.py` also checks the example and smoke pins follow the release line. Use 0.9.2.
