@@ -256,16 +256,46 @@ def _save(conn, rec: dict) -> None:
     conn.commit()
 
 
-def create(conn, handle: str, body: dict, trusted: bool = False) -> tuple[dict, list[str]]:
+def check_supersedable(conn, handle: str, old_id: str) -> dict:
+    """The card a new filing may replace: the filer's own, and still open. Raises before anything is created."""
+    old = get(conn, old_id)
+    if old is None or old["from_handle"] != handle:
+        raise AskError(403, [f"supersedes: {old_id} is not one of your cards"])
+    if old["state"] != "open":
+        raise AskError(409, [f"supersedes: {old_id} is {old['state']}, only an open card can be superseded"])
+    return old
+
+
+def create(conn, handle: str, body: dict, trusted: bool = False, supersedes: str | None = None) -> tuple[dict, list[str]]:
     init(conn)
     fields, warns = validate(body, trusted)
+    if supersedes:
+        supersedes = resolve_own_open(conn, handle, supersedes)
+        check_supersedable(conn, handle, supersedes)
     rec = {**fields, "cos_review": None, "priority": None, "why_here": None,
            "answer": None, "defer_until": None, "comments": []}
+    if supersedes:
+        rec["supersedes"] = supersedes
     aid, ts = new_id(), now_iso()
     conn.execute("INSERT INTO asks (ask_id, from_handle, venture, state, created_at, updated_at, data)"
                  " VALUES (?,?,?,?,?,?,?)", (aid, handle, rec["venture"], "open", ts, ts, json.dumps(rec)))
     conn.commit()
+    if supersedes:
+        withdraw(conn, supersedes, f"superseded by {aid[-6:]}", aid, handle, open_only=True)
     return get(conn, aid), warns
+
+
+def resolve_own_open(conn, handle: str, ref: str) -> str:
+    """A full ask id, or its short id (a unique suffix among the caller's own cards), to the full id."""
+    ref = str(ref or "").strip().lstrip("#")
+    if not ref:
+        raise AskError(422, ["ask_id: required"])
+    if get(conn, ref):
+        return ref
+    hits = [r["ask_id"] for r in list_asks(conn, owner=handle) if r["ask_id"].endswith(ref)]
+    if len(hits) > 1:
+        raise AskError(409, ["ambiguous short id, matches: " + ", ".join(sorted(hits))])
+    return hits[0] if hits else ref
 
 
 def get(conn, ask_id: str) -> dict | None:
@@ -366,11 +396,18 @@ def cos_last_checked(conn) -> str | None:
     return r["v"] if r else None
 
 
-def withdraw(conn, ask_id: str) -> dict:
+def withdraw(conn, ask_id: str, reason: str | None = None, superseded_by: str | None = None,
+             by: str | None = None, open_only: bool = False) -> dict:
     rec = _need(conn, ask_id)
+    if open_only and rec["state"] != "open":
+        raise AskError(409, [f"ask is {rec['state']}; only an open card can be withdrawn"])
     if rec["state"] not in LIVE_STATES:
         raise AskError(409, [f"ask is already {rec['state']}"])
+    if open_only and not (reason or "").strip():
+        raise AskError(422, ["reason: required"])
     rec["state"] = "withdrawn"
+    rec["withdrawn"] = {"at": now_iso(), "by": by or rec["from_handle"], "reason": (reason or "").strip()[:500] or None,
+                        "superseded_by": (superseded_by or None) and str(superseded_by)}
     _save(conn, rec)
     return rec
 
@@ -455,7 +492,10 @@ def queue(conn, today: date | None = None, now: datetime | None = None) -> dict:
     answered = [r for r in list_asks(conn, state="answered")
                 if (r.get("answer") or {}).get("answered_at", "") >= cutoff.isoformat(timespec="seconds")]
     answered.sort(key=lambda r: (r.get("answer") or {}).get("answered_at", ""), reverse=True)
-    return {"asks": rows, "today": t, "answered_recent": answered, "cos_last_checked": cos_last_checked(conn)}
+    wd = [r for r in list_asks(conn, state="withdrawn")
+          if (r.get("withdrawn") or {}).get("at", "") >= cutoff.isoformat(timespec="seconds")]
+    wd.sort(key=lambda r: r["withdrawn"]["at"], reverse=True)
+    return {"asks": rows, "today": t, "answered_recent": answered, "withdrawn_recent": wd, "cos_last_checked": cos_last_checked(conn)}
 
 
 def option_label(rec: dict, key: str) -> str:
