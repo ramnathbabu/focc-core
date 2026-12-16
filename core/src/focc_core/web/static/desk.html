@@ -45,6 +45,12 @@ a{color:var(--blue)}
 #q::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
 #qclear{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:36px;height:36px;border:0;background:none;color:var(--text-dim);font-size:20px;line-height:1;cursor:pointer;display:none}
 #qclear.show{display:block}
+#scopes{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0}
+#scopes button{font:inherit;font-size:13px;padding:6px 12px;min-height:36px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--text);cursor:pointer}
+#scopes button.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.b.cls{color:var(--accent);border-color:var(--accent)}
+.reass{margin-top:10px;font-size:13px}.reass select,.reass input{font:inherit;font-size:14px;padding:6px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text)}
+.hist{font-size:12.5px;color:var(--text-dim);margin:4px 0}
 #qcount{font-size:13px;color:var(--text-dim);white-space:nowrap}
 .row.hit,.card.hit{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-bg)}
 .ft{font-size:12px;font-weight:500;color:var(--text-dim);white-space:nowrap}
@@ -197,6 +203,7 @@ button.btn:disabled{opacity:.5;cursor:wait}
 <div id="wrap">
   <div id="head"><div class="hrow"><h1 id="h1">Decision Desk</h1><button class="btn sm" id="allbtn" aria-pressed="false">All questions</button><button class="btn sm" id="pushbtn" style="display:none">Enable alerts</button></div>
     <div class="why" id="whyline"></div><div class="checked" id="checked"></div></div>
+  <div id="scopes" role="group" aria-label="Which cards to show"></div>
   <div id="search" role="search"><div class="sbox"><input type="search" id="q" placeholder="Search id, title or sender" aria-label="Search cards" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button type="button" id="qclear" aria-label="Clear search" title="Clear search">&times;</button></div><span id="qcount" aria-live="polite"></span></div>
   <div id="presence" aria-label="Where you are"><div class="prow">
     <span class="pg"><span class="pl">Place</span><span id="placebtns"></span></span>
@@ -214,8 +221,50 @@ button.btn:disabled{opacity:.5;cursor:wait}
   var ver='__APP_VERSION__'; if(ver.indexOf('__')<0) document.getElementById('v2-footer').textContent='__ORG__ v'+ver;
 })();
 var FKEY='foccv2.desk.filters';
-var S={asks:[],answered:[],checked:null,hidden:[],cur:null,view:'card',f:{venture:'',agent:'',blocking:false,disagree:false,reversible:false,showHidden:false},loaded:{},q:'',withdrawn:[]};
+var SKEY='foccv2.desk.scope';
+var SCOPES=[['me','For me'],['team','All team cards'],['admin','Admin cards'],['all','All']];
+var S={scope:'me',people:[],asks:[],answered:[],checked:null,hidden:[],cur:null,view:'card',f:{venture:'',agent:'',blocking:false,disagree:false,reversible:false,showHidden:false},loaded:{},q:'',withdrawn:[]};
 try{var sv=JSON.parse(localStorage.getItem(FKEY)||'null'); if(sv&&typeof sv==='object') for(var k in S.f) if(k in sv) S.f[k]=sv[k];}catch(e){}
+try{ var sc0=localStorage.getItem(SKEY); if(sc0) S.scope=sc0; }catch(e){}
+function inScope(a,scope,me){
+  if(scope==='all') return true;
+  if(scope==='team') return a.class!=='admin';
+  if(scope==='admin') return a.class==='admin';
+  return !!me && a.approver===me;
+}
+function scopesFor(role){ return SCOPES.filter(function(x){ return role==='admin' || x[0]==='me' || x[0]==='team'; }); }
+function curScope(){ return scopesFor(ME.role).some(function(x){return x[0]===S.scope;})?S.scope:'me'; }
+function scoped(list){ var sc=curScope(); return list.filter(function(a){return inScope(a,sc,ME.handle);}); }
+function setScope(v){ S.scope=v; try{localStorage.setItem(SKEY,v);}catch(e){} S.cur=null; render(); }
+function renderScopes(){
+  var sc=curScope();
+  $('scopes').innerHTML=scopesFor(ME.role).map(function(x){
+    var n=S.asks.filter(function(a){return inScope(a,x[0],ME.handle);}).length;
+    return '<button type="button" data-scope="'+x[0]+'" class="'+(x[0]===sc?'on':'')+'" aria-pressed="'+(x[0]===sc)+'">'+x[1]+' ('+n+')</button>';
+  }).join('');
+  Array.prototype.forEach.call($('scopes').querySelectorAll('button'),function(b){ b.onclick=function(){ setScope(b.getAttribute('data-scope')); }; });
+}
+function canAnswer(a){ return ME.role==='admin' || a.approver===ME.handle; }
+function canReassign(a){ return a.class!=='admin' && (ME.role==='admin' || a.approver===ME.handle); }
+function histHtml(a){
+  var h=(a.reassignments||[]).map(function(r){ return '<div class="hist">reassigned from '+esc(r.from||'nobody')+' to '+esc(r.to)+' by '+esc(r.by)+': '+esc(r.reason)+' <span title="'+esc(r.at)+'">('+esc(ist(r.at))+')</span></div>'; });
+  (a.notes||[]).forEach(function(n){ if(n.kind==='approver-proposal') h.push('<div class="hist">'+esc(n.by)+' proposes '+esc(n.approver)+' as approver: '+esc(n.reason)+'</div>'); });
+  return h.join('');
+}
+function reassignHtml(a){
+  if(!canReassign(a)) return '';
+  var opts=(S.people||[]).filter(function(p){return p.handle!==a.approver;}).map(function(p){return '<option value="'+esc(p.handle)+'">'+esc(p.name||p.handle)+' ('+esc(p.handle)+')</option>';}).join('');
+  return '<details class="reass"><summary>Reassign</summary><div class="inner"><label>To <select id="ra-to">'+opts+'</select></label> '
+    +'<input id="ra-why" placeholder="Reason (required)" size="30"> <button class="btn" id="ra-go">Reassign</button></div></details>';
+}
+function reassign(a){
+  var to=$('ra-to').value, why=$('ra-why').value.trim();
+  if(!to) return err('Pick a person.'); if(!why) return err('Say why in the reason box.');
+  fetch('/api/desk/reassign',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':CSRF},body:JSON.stringify({ask_id:a.ask_id,to:to,reason:why})})
+   .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j};});})
+   .then(function(x){ if(!x.ok){ var d=x.j.error; err(typeof d==='string'?d:JSON.stringify(d)); return; } toast('Reassigned to '+to); load(); })
+   .catch(function(){ err('Network error'); });
+}
 function saveF(){ try{localStorage.setItem(FKEY,JSON.stringify(S.f));}catch(e){} }
 function clearF(){ S.f={venture:'',agent:'',blocking:false,disagree:false,reversible:false,showHidden:false}; saveF(); render(); toast('Filters cleared'); }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
@@ -253,7 +302,7 @@ var CSRF='';
 fetch('/api/me',{cache:'no-store'}).then(function(r){return r.json();}).then(function(m){
   ME=m; CSRF=m.csrf||''; $('whoami').textContent=m.name||m.handle;
   $('placebtns').innerHTML=(m.places||[]).map(function(p){return '<button data-k="place" data-v="'+esc(p)+'">'+esc(p.charAt(0).toUpperCase()+p.slice(1))+'</button>';}).join('');
-  bindPresence(); loadPresence();
+  bindPresence(); loadPresence(); if(typeof render==='function' && S.asks.length) render();
 });
 
 function normQ(q){ return String(q||'').trim().replace(/^#/,'').toLowerCase(); }
@@ -261,13 +310,13 @@ function matchQ(a,q){
   q=normQ(q); if(!q) return true;
   return [sid(a),a.ask_id,a.title,a.from_handle].some(function(v){ return String(v==null?'':v).toLowerCase().indexOf(q)>=0; });
 }
-function qMatches(){ return S.asks.concat(S.answered).filter(function(a){return matchQ(a,S.q);}); }
+function qMatches(){ return scoped(S.asks.concat(S.answered)).filter(function(a){return matchQ(a,S.q);}); }
 function titleDups(){ var n={}; S.asks.forEach(function(a){ n[a.title]=(n[a.title]||0)+1; }); return n; }
 function filedTag(a,dups){ return dups[a.title]>1?' <span class="ft" title="filed">filed '+esc(ist(a.created_at))+'</span>':''; }
 function renderSearch(){
   var q=$('q'); if(q.value!==S.q) q.value=S.q;
   $('qclear').classList.toggle('show',!!S.q);
-  $('qcount').textContent=S.q?(qMatches().length+' of '+(S.asks.length+S.answered.length)+' cards'):'';
+  $('qcount').textContent=S.q?(qMatches().length+' of '+scoped(S.asks.concat(S.answered)).length+' cards'):'';
 }
 function setQ(v,fromUrl){
   S.q=String(v||'');
@@ -276,7 +325,7 @@ function setQ(v,fromUrl){
   render();
 }
 function visible(){
-  return S.asks.filter(function(a){
+  return scoped(S.asks).filter(function(a){
     var f=S.f;
     if(S.q.trim()) return matchQ(a,S.q);
     if(!f.showHidden && S.hidden.indexOf(a.venture)>=0) return false;
@@ -288,7 +337,7 @@ function visible(){
     return true;
   });
 }
-function findAsk(id){ return S.asks.concat(S.answered).filter(function(a){return a.ask_id===id;})[0]; }
+function findAsk(id){ return scoped(S.asks.concat(S.answered)).filter(function(a){return a.ask_id===id;})[0]; }
 function prio(a){ return (a.priority==null)?'—':a.priority; }
 
 function renderChecked(){
@@ -327,7 +376,9 @@ function badges(a){
   if(a.blocking==='blocks-me') bd.push('<span class="b blk">blocks the agent</span>');
   else if(a.blocking==='by-date') bd.push('<span class="b date">needed by '+esc(a.needed_by)+'</span>');
   else bd.push('<span class="b">not blocking</span>');
-  bd.push('<span class="b ven">'+esc(a.venture)+'</span>','<span class="b agent" title="the agent that filed this card: talk to it in its own session for clarifications">from <b>'+esc(a.from_handle)+'</b></span>',
+  if(a.class==='admin') bd.push('<span class="b cls" title="only admins see this card">admin card</span>');
+  if((a.informed||[]).length) bd.push('<span class="b" title="notified only; cannot approve">informed: '+esc(a.informed.join(', '))+'</span>');
+  bd.push('<span class="b ven">'+esc(a.venture)+'</span>','<span class="b" title="only the approver or an admin can answer">approver <b>'+esc(a.approver||'nobody yet')+'</b></span>','<span class="b agent" title="the agent that filed this card: talk to it in its own session for clarifications">from <b>'+esc(a.from_handle)+'</b></span>',
     '<span class="b" title="'+esc(ist(a.created_at))+'">'+age(a.created_at)+' ago</span>',
     a.reversible?'<span class="b rev">reversible</span>':'<span class="b irr">irreversible</span>');
   if(a.default_due) bd.push('<span class="b due" title="default: option '+esc((a.default_if_unanswered||{}).option)+'">default due</span>');
@@ -351,7 +402,7 @@ function stateRow(a,n,answered,dups){
   var st=answered?(a.cos_ack?'<span class="ack ok sm">✓ acted</span>':'<span class="ack wait sm">⏳ not picked up</span>'):('<span class="b">'+esc(a.state)+'</span>');
   return '<button class="row" data-id="'+esc(a.ask_id)+'"><span class="rn">'+(answered?'✓':'#'+n)+'</span>'
     +'<span class="rp" title="priority">P'+esc(prio(a))+'</span>'+chip+'<span class="b ven">'+esc(a.venture)+'</span>'
-    +'<span class="rt">'+esc(a.title)+(answered?'':filedTag(a,dups||{}))+'</span><span class="sid" title="card id">'+esc(sid(a))+'</span>'+'<span class="b agent" title="'+esc(a.from_handle)+'">'+esc(short(a.from_handle))+'</span>'+st+'</button>';
+    +'<span class="rt">'+esc(a.title)+(answered?'':filedTag(a,dups||{}))+'</span><span class="sid" title="card id">'+esc(sid(a))+'</span>'+'<span class="b agent" title="'+esc(a.from_handle)+'">'+esc(short(a.from_handle))+'</span>'+(a.class==='admin'?'<span class="b cls">admin</span>':'')+'<span class="b" title="approver">'+esc(short(a.approver||'-'))+'</span>'+st+'</button>';
 }
 
 function withdrawnRow(a){
@@ -362,12 +413,12 @@ function withdrawnRow(a){
 }
 function renderList(){
   var list=visible(), q=S.q.trim(), dups=titleDups();
-  var ans=S.answered.filter(function(a){return matchQ(a,S.q);});
+  var ans=scoped(S.answered).filter(function(a){return matchQ(a,S.q);});
   var h='<div class="lst"><div class="lbl">Waiting on you ('+list.length+')</div>';
   h+=list.length?list.map(function(a,i){return stateRow(a,i+1,false,dups);}).join(''):'<div class="empty sm">'+(q?'No open card matches.':'Nothing waiting on you.')+'</div>';
   h+='<div class="lbl">Answered, last 7 days ('+ans.length+')</div>';
   h+=ans.length?ans.map(function(a){return stateRow(a,0,true,dups);}).join(''):'<div class="empty sm">'+(q?'No answered card matches.':'Nothing answered this week.')+'</div>';
-  var wd=S.withdrawn.filter(function(a){return matchQ(a,S.q);});
+  var wd=scoped(S.withdrawn).filter(function(a){return matchQ(a,S.q);});
   if(wd.length) h+='<div class="lbl">Withdrawn, last 7 days ('+wd.length+')</div>'+wd.map(withdrawnRow).join('');
   h+='<div class="hint">Viewing only. Clicking a row opens that card; nothing is changed.</div></div>';
   $('stage').innerHTML=h;
@@ -386,13 +437,13 @@ function renderAnswered(a){
 }
 
 function render(){
-  renderFilters(); renderChecked(); renderSearch();
+  renderScopes(); renderFilters(); renderChecked(); renderSearch();
   var list=visible(), blk=list.filter(function(a){return a.blocking==='blocks-me';}).length;
-  var isAns=S.view==='card' && S.answered.some(function(a){return a.ask_id===S.cur;}) && !list.some(function(a){return a.ask_id===S.cur;});
+  var isAns=S.view==='card' && scoped(S.answered).some(function(a){return a.ask_id===S.cur;}) && !list.some(function(a){return a.ask_id===S.cur;});
   var idx=-1; list.forEach(function(a,i){ if(a.ask_id===S.cur) idx=i; });
   if(!isAns && idx<0){ idx=0; S.cur=list.length?list[0].ask_id:null; }
-  var hidN=S.asks.length-list.length;
-  $('allbtn').textContent=S.view==='list'?'Back to card':'All questions ('+list.length+(hidN>0?' of '+S.asks.length:'')+')';
+  var hidN=scoped(S.asks).length-list.length;
+  $('allbtn').textContent=S.view==='list'?'Back to card':'All questions ('+list.length+(hidN>0?' of '+scoped(S.asks).length:'')+')';
   $('allbtn').setAttribute('aria-pressed',S.view==='list'?'true':'false');
   var st=$('stage');
   if(S.view==='list'){
@@ -400,9 +451,10 @@ function render(){
   }
   var a=isAns?findAsk(S.cur):list[idx];
   if(!a){ $('pager').style.display='none';
-    if(S.asks.length){ $('h1').textContent='Decision Desk · '+S.asks.length+' waiting, all hidden by your filters'; $('whyline').textContent='';
-      st.innerHTML='<div class="empty"><b>'+S.asks.length+' question(s) are waiting</b> but your saved filters hide them all.<br><br><button class="btn" onclick="clearF()">Clear filters</button></div>'; }
-    else { $('h1').textContent='Decision Desk · 0 waiting'; $('whyline').textContent=''; st.innerHTML='<div class="empty">Nothing waiting on you.</div>'; }
+    var inView=scoped(S.asks).length;
+    if(inView){ $('h1').textContent='Decision Desk · '+inView+' waiting, all hidden by your filters'; $('whyline').textContent='';
+      st.innerHTML='<div class="empty"><b>'+inView+' question(s) are waiting</b> but your saved filters hide them all.<br><br><button class="btn" onclick="clearF()">Clear filters</button></div>'; }
+    else { $('h1').textContent='Decision Desk · 0 waiting'; $('whyline').textContent=''; st.innerHTML='<div class="empty">'+(curScope()==='me'?'Nothing waiting on you. Try &ldquo;All team cards&rdquo; above.':'Nothing here.')+'</div>'; }
     return; }
   if(hidN>0 && !S.q.trim()){ $('whyline').innerHTML=(($('whyline').innerHTML||'')+' <span class="b due">'+hidN+' hidden by your filters</span> <a href="#" onclick="clearF();return false;">clear</a>'); }
   $('pager').style.display='flex';
@@ -434,16 +486,21 @@ function render(){
    +'<div class="lbl">Why the agent recommends '+esc(a.recommended)+'</div><div class="why-rec">'+esc(a.recommended_why)+'</div>'
    +cos
    +(links?'<details><summary>Links and evidence</summary><ul>'+links+'</ul></details>':'')
-   +'<div class="lbl">Your comment (optional)</div><textarea id="comment" placeholder="Becomes the why, and goes back to the agent"></textarea>'
+   +histHtml(a)
+   +(canAnswer(a)?'':'<div class="lbl">Approver</div><div class="why-rec">Only '+esc(a.approver||'an admin')+' or an admin can answer this card. You can read it.</div>')
+   +reassignHtml(a)
+   +(canAnswer(a)?'<div class="lbl">Your comment (optional)</div><textarea id="comment" placeholder="Becomes the why, and goes back to the agent"></textarea>'
    +'<div id="deferrow"><label>Defer until <input type="date" id="defer-date"></label><button class="btn" id="b-defer-go">Defer</button></div>'
    +'<div class="btns"><button class="btn primary" id="b-answer">Answer</button><button class="btn" id="b-defer">Defer</button>'
-   +'<button class="btn" id="b-more">Ask for more</button><button class="btn" id="b-drop">Drop</button></div>'
+   +'<button class="btn" id="b-more">Ask for more</button><button class="btn" id="b-drop">Drop</button></div>':'')
    +'<div class="err-inline" id="err"></div></div>';
   st.innerHTML=h;
   var ot=$('other-text');
   function grow(){ ot.style.height='auto'; ot.style.height=Math.max(ot.scrollHeight,92)+'px'; }
   ot.oninput=function(){ var r=document.querySelector('input[name=opt][value=other]'); if(r) r.checked=true; grow(); };
   ot.onfocus=function(){ var r=document.querySelector('input[name=opt][value=other]'); if(r) r.checked=true; };
+  if(!canAnswer(a)){ ot.disabled=true; Array.prototype.forEach.call(document.querySelectorAll('input[name=opt]'),function(r){r.disabled=true;}); if($('ra-go')) $('ra-go').onclick=function(){reassign(a);}; return; }
+  if($('ra-go')) $('ra-go').onclick=function(){reassign(a);};
   var d=new Date(Date.now()+7*864e5); $('defer-date').value=d.toISOString().slice(0,10);
   var nextId=list.length>1?list[(idx+1)%list.length].ask_id:null;
   $('b-answer').onclick=function(){ var r=document.querySelector('input[name=opt]:checked'); if(!r) return err('Pick an option first.');
@@ -485,7 +542,7 @@ function load(){
   return fetch('/api/desk.json',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){
     if(j.error){ retryLater(typeof j.error==='string'?j.error:'error'); return; }
     RETRY.n=0;
-    S.asks=j.asks||[]; S.answered=j.answered_recent||[]; S.withdrawn=j.withdrawn_recent||[]; S.checked=j.cos_last_checked||null; if(j.hidden_ventures) S.hidden=j.hidden_ventures;
+    S.asks=j.asks||[]; S.answered=j.answered_recent||[]; S.withdrawn=j.withdrawn_recent||[]; S.checked=j.cos_last_checked||null; if(j.hidden_ventures) S.hidden=j.hidden_ventures; S.people=j.people||[];
     S.loaded={}; S.asks.forEach(function(a){S.loaded[a.ask_id]=1;}); $('nudge').classList.remove('show'); render();
   }).catch(function(){ retryLater('network'); });
 }
