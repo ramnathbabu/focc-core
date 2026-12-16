@@ -594,10 +594,9 @@ def queue(conn, today: date | None = None, now: datetime | None = None) -> dict:
     answered = [r for r in list_asks(conn, state="answered")
                 if (r.get("answer") or {}).get("answered_at", "") >= cutoff.isoformat(timespec="seconds")]
     answered.sort(key=lambda r: (r.get("answer") or {}).get("answered_at", ""), reverse=True)
-    wd = [r for r in list_asks(conn, state="withdrawn")
-          if (r.get("withdrawn") or {}).get("at", "") >= cutoff.isoformat(timespec="seconds")]
-    wd.sort(key=lambda r: r["withdrawn"]["at"], reverse=True)
-    return {"asks": rows, "today": t, "answered_recent": answered, "withdrawn_recent": wd, "cos_last_checked": cos_last_checked(conn)}
+    wd = list_asks(conn, state="withdrawn")
+    wd.sort(key=lambda r: (r.get("withdrawn") or {}).get("at", ""), reverse=True)
+    return {"asks": rows, "today": t, "answered_recent": answered, "withdrawn": wd, "cos_last_checked": cos_last_checked(conn)}
 
 
 def option_label(rec: dict, key: str) -> str:

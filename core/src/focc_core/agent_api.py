@@ -179,14 +179,19 @@ def _desk_queue(c: Ctx) -> dict:
     from focc_core.bus import asks
     q = c.bus.call("GET", "/desk/queue", desk=True)
     return {**q, **{k: asks.filter_visible(q.get(k, []), agent=c.principal.handle)
-                    for k in ("asks", "answered_recent", "withdrawn_recent")}}
+                    for k in ("asks", "answered_recent", "withdrawn")}}
 
 
 def t_desk_list(c: Ctx, a: dict):
     q = _desk_queue(c)
     out = {"open": [_brief(x) for x in q.get("asks", [])],
-           "answered_recent": [_brief(x) | {"answer": x.get("answer")} for x in q.get("answered_recent", [])],
-           "withdrawn_recent": [_brief(x) | {"withdrawn": x.get("withdrawn")} for x in q.get("withdrawn_recent", [])]}
+           "answered_recent": [_brief(x) | {"answer": x.get("answer")} for x in q.get("answered_recent", [])]}
+    needle = str(a.get("q") or "").strip().lstrip("#").lower()
+    if a.get("include_withdrawn") or needle:
+        out["open"] += [_brief(x) | {"withdrawn": x.get("withdrawn")} for x in q.get("withdrawn", [])]
+    if needle:
+        out = {k: [x for x in v if any(needle in str(x.get(f) or "").lower() for f in ("ask_id", "title", "from_handle"))]
+               for k, v in out.items()}
     if a.get("mine_only"):
         me = c.principal.handle
         out = {k: [x for x in v if x.get("from_handle") == me] for k, v in out.items()}
@@ -195,7 +200,7 @@ def t_desk_list(c: Ctx, a: dict):
 
 def t_desk_show(c: Ctx, a: dict):
     q = _desk_queue(c)
-    every = list(q.get("asks", [])) + list(q.get("answered_recent", [])) + list(q.get("withdrawn_recent", []))
+    every = list(q.get("asks", [])) + list(q.get("answered_recent", [])) + list(q.get("withdrawn", []))
     want = str(a["ask_id"]).strip().lstrip("#")
     hits = [x for x in every if x.get("ask_id") == want]
     if not hits and want:
@@ -373,8 +378,9 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
          "Read-only: recent message metadata (id, created, from, to, cc, kind, subject, in_reply_to, receipts). Never the body.",
          {"since": _s("ISO timestamp"), "handle": _s("only messages from or to this handle"),
           "limit": _i("max messages (default 50, max 200)")}, (), t_bus_traffic),
-    Tool("desk_list", "desk:read", "agent", "List open Decision Desk questions and recent answers (brief form).",
-         {"mine_only": _b("only questions you filed")}, (), t_desk_list),
+    Tool("desk_list", "desk:read", "agent", "List open Decision Desk questions, recent answers and (on request) withdrawn cards (brief form).",
+         {"mine_only": _b("only questions you filed"), "include_withdrawn": _b("also list withdrawn cards (state withdrawn); always on when q is given"),
+          "q": _s("substring of short id, ask id, title or sender")}, (), t_desk_list),
     Tool("desk_show", "desk:read", "agent", "Show one Desk question in full, including any answer.",
          {"ask_id": _s("ask id, or its short id: the last 6 characters")}, ("ask_id",), t_desk_show),
     Tool("desk_file", "desk:file", "agent", "File a question on the Decision Desk (it is attributed to you).",

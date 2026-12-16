@@ -257,7 +257,8 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
                 "places": list(s.presence.places), "org": s.org.name, "scopes": list(u.scopes)}
 
     @app.get("/api/desk.json")
-    def desk_json(request: Request):
+    def desk_json(request: Request, include_withdrawn: str = "", q: str = ""):
+        search = q
         u = user_of(request)
         try:
             q = desk.queue()
@@ -265,9 +266,12 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
             return JSONResponse({"error": e.detail}, status_code=e.status, headers=NO_CACHE)
         admin = bool(u and u.is_admin)
         q = {**q, **{k: asks_mod.filter_visible(q.get(k, []), is_admin=admin)
-                     for k in ("asks", "answered_recent", "withdrawn_recent")}}
+                     for k in ("asks", "answered_recent", "withdrawn")}}
         q["count"] = len(q["asks"])
         q["blocking"] = sum(1 for a in q["asks"] if a.get("blocking") == "blocks-me")
+        withdrawn = q.pop("withdrawn")
+        if include_withdrawn == "1" or search.strip():
+            q["asks"] = q["asks"] + withdrawn
         if u is not None and u.can_answer:
             q["people"] = [{"handle": p["handle"], "name": p["name"]} for p in desk_people.users(s)
                            if p["role"] in desk_people.ANSWERING_ROLES]
