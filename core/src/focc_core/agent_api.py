@@ -177,7 +177,8 @@ def _brief(x: dict) -> dict:
 def t_desk_list(c: Ctx, a: dict):
     q = c.bus.call("GET", "/desk/queue", desk=True)
     out = {"open": [_brief(x) for x in q.get("asks", [])],
-           "answered_recent": [_brief(x) | {"answer": x.get("answer")} for x in q.get("answered_recent", [])]}
+           "answered_recent": [_brief(x) | {"answer": x.get("answer")} for x in q.get("answered_recent", [])],
+           "withdrawn_recent": [_brief(x) | {"withdrawn": x.get("withdrawn")} for x in q.get("withdrawn_recent", [])]}
     if a.get("mine_only"):
         me = c.principal.handle
         out = {k: [x for x in v if x.get("from_handle") == me] for k, v in out.items()}
@@ -186,7 +187,7 @@ def t_desk_list(c: Ctx, a: dict):
 
 def t_desk_show(c: Ctx, a: dict):
     q = c.bus.call("GET", "/desk/queue", desk=True)
-    every = list(q.get("asks", [])) + list(q.get("answered_recent", []))
+    every = list(q.get("asks", [])) + list(q.get("answered_recent", [])) + list(q.get("withdrawn_recent", []))
     want = str(a["ask_id"]).strip().lstrip("#")
     hits = [x for x in every if x.get("ask_id") == want]
     if not hits and want:
@@ -203,7 +204,22 @@ ASK_KEYS = ("title", "venture", "problem", "problem_eist", "options", "recommend
 
 
 def t_desk_file(c: Ctx, a: dict):
-    return c.bus.call("POST", "/ask", agent=c.principal, body={k: a[k] for k in ASK_KEYS if k in a})
+    body = {k: a[k] for k in ASK_KEYS if k in a}
+    if a.get("supersedes"):
+        body["supersedes"] = a["supersedes"]
+    return c.bus.call("POST", "/ask", agent=c.principal, body=body)
+
+
+def t_desk_withdraw(c: Ctx, a: dict):
+    """Only the agent that filed a card may withdraw it, and only while it is open. The bus enforces both."""
+    reason = str(a.get("reason") or "").strip()
+    if not reason:
+        raise ToolError(422, "reason is required")
+    ref = str(a["ask_id"]).strip().lstrip("#")
+    body = {"reason": reason, "open_only": True}
+    if a.get("superseded_by"):
+        body["superseded_by"] = str(a["superseded_by"]).strip().lstrip("#")
+    return c.bus.call("POST", f"/ask/{urllib.parse.quote(ref, safe='')}/withdraw", agent=c.principal, body=body)
 
 
 def t_desk_review(c: Ctx, a: dict):
@@ -315,7 +331,8 @@ ASK_PROPS = {
     "recommended": _s("key of the recommended option"), "recommended_why": _s("why"),
     "blocking": _s("blocks-me | not-blocking | by-date"), "needed_by": _s("YYYY-MM-DD when blocking is by-date"),
     "reversible": _b("is the decision reversible"), "default_if_unanswered": _o("optional default"),
-    "links": _a("optional links")}
+    "links": _a("optional links"),
+    "supersedes": _s("optional: id of your own OPEN card this one replaces; it is withdrawn automatically")}
 
 TOOLS: dict[str, Tool] = {t.name: t for t in [
     Tool("bus_inbox", "bus:read", "agent", "Read your bus inbox. Start with view=count, then summary, then full with a filter.",
@@ -341,6 +358,10 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
          {"ask_id": _s("ask id, or its short id: the last 6 characters")}, ("ask_id",), t_desk_show),
     Tool("desk_file", "desk:file", "agent", "File a question on the Decision Desk (it is attributed to you).",
          ASK_PROPS, ("title", "venture", "problem", "problem_eist", "options", "recommended", "recommended_why", "blocking"), t_desk_file),
+    Tool("desk_withdraw", "desk:file", "agent",
+         "Withdraw one of your own OPEN Desk questions (only its filer may). Say why; name the newer card if one replaces it.",
+         {"ask_id": _s("ask id, or its short id: the last 6 characters"), "reason": _s("why it is withdrawn"),
+          "superseded_by": _s("optional: id of the newer card")}, ("ask_id", "reason"), t_desk_withdraw),
     Tool("desk_review", "desk:review", "agent", "Review a Desk question (coordinator second opinion). The bus only accepts this from the coordinator handle.",
          {"ask_id": _s("ask id"), "verdict": _s("agree | caveat | disagree | cant-verify"), "note": _s("note"),
           "prefers": _s("option key"), "priority": _i("priority"), "why_here": _s("why it is on the Desk now")},
