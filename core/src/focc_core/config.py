@@ -30,6 +30,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
                 "blocked_machines": []},
     "tenants": {"allowed": ["default"], "default": "default", "hidden": []},
     "approval": {"approvers": []},
+    "desk": {"owners": {}, "functions": {}, "informed": {}},
     "auth": {"session_ttl_hours": 12, "session_idle_minutes": 120, "cookie_secure": True,
              "password_min_len": 12, "login_max_failures": 5, "lockout_minutes": 15,
              "agent_auth": "on", "desk_client_scope": "loopback"},
@@ -72,6 +73,7 @@ class Settings:
     handles: Section
     tenants: Section
     approval: Section
+    desk: Section
     auth: Section
     presence: Section
     push: Section
@@ -112,10 +114,22 @@ def build(raw: dict | None = None, env: dict | None = None) -> Settings:
             continue
         for k in list(vals):
             ev = env.get(f"FOCC_{sec}_{k}".upper())
+            if isinstance(DEFAULTS[sec][k], dict):
+                continue
             if ev not in (None, ""):                       # an empty variable (as docker compose passes) means "not set"
                 vals[k] = _coerce(ev, DEFAULTS[sec][k])
     if merged["auth"]["agent_auth"] not in ("on", "off", "audit", "enforce", "enforce-hashed"):
         raise ConfigError("auth.agent_auth must be on | off | audit | enforce | enforce-hashed")
+    for tbl in ("owners", "functions"):
+        t = merged["desk"][tbl]
+        if not isinstance(t, dict) or not all(isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in t.items()):
+            raise ConfigError(f"[desk.{tbl}] must map a key to a user handle (strings)")
+        merged["desk"][tbl] = {k.strip().lower(): v.strip() for k, v in t.items()}
+    inf = merged["desk"]["informed"]
+    if not isinstance(inf, dict) or not all(isinstance(k, str) and isinstance(v, list) and all(isinstance(x, str) and x.strip() for x in v)
+                                            for k, v in inf.items()):
+        raise ConfigError("[desk.informed] must map a function or venture key to a list of handles")
+    merged["desk"]["informed"] = {k.strip().lower(): [x.strip() for x in v] for k, v in inf.items()}
     merged["paths"] = _expand_paths_ordered(merged["paths"])
     for k in ("vapid_file",):
         merged["push"][k] = merged["push"][k].replace("${secrets_dir}", merged["paths"]["secrets_dir"])
