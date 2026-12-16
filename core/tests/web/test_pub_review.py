@@ -190,3 +190,35 @@ def test_promotion_works_without_a_git_binary(env, monkeypatch):
     c, h = login(env, "olive")
     assert act(c, h, card["ask_id"], "A").status_code == 200
     assert pub_v2.status_of(env.pd.root / "subs" / sid)["state"] == "promoted"
+
+
+def test_resubmitting_a_bundle_withdraws_the_older_open_card(env):
+    sid1 = submit(env, bundle="rep")
+    (first,) = cards(env)
+    logged = []
+    env.pd.audit = logged.append
+    submit(env, bundle="rep", pages={"index.html": page("Home v2")})
+    by_id = {a["ask_id"]: a for a in cards(env)}
+    new = [a for a in by_id.values() if a["state"] == "open"]
+    assert len(by_id) == 2 and len(new) == 1 and new[0]["ask_id"] != first["ask_id"]
+    old = by_id[first["ask_id"]]
+    assert old["state"] == "withdrawn" and old["withdrawn"]["by"] == H
+    assert old["withdrawn"]["reason"] == f"superseded by {new[0]['ask_id'][-6:]}"
+    assert old["withdrawn"]["superseded_by"] == new[0]["ask_id"]
+    assert logged and logged[0]["event"] == "desk-withdraw" and logged[0]["ask_id"] == first["ask_id"]
+    assert sid1
+
+
+def test_a_different_bundle_or_an_answered_card_is_left_alone(env):
+    submit(env, bundle="rep")
+    submit(env, bundle="other")
+    assert [a["state"] for a in cards(env)] == ["open", "open"]
+    card = next(a for a in cards(env) if "rep," in a["title"])
+    c = db.connect(str(env.s.paths.db))
+    try:
+        asks.act(c, {"ask_id": card["ask_id"], "action": "answer", "option": "B", "comment": "fix it", "answered_by": "olive"})
+    finally:
+        c.close()
+    submit(env, bundle="rep", pages={"index.html": page("Home v3")})
+    states = {a["ask_id"]: a["state"] for a in cards(env)}
+    assert states[card["ask_id"]] == "answered" and list(states.values()).count("open") == 2

@@ -121,6 +121,8 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
         with decisions.open("a") as fh:
             fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
+    pubdesk.audit = audit
+
     def deny(status: int, msg: str, request: Request) -> Response:
         if request.url.path.startswith("/api/") or request.method != "GET":
             return JSONResponse({"error": msg}, status_code=status, headers=NO_CACHE)

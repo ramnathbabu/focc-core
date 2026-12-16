@@ -10,7 +10,7 @@ Agents (Claude Code sessions, for example on the instance host) join an instance
 | `bus:write` | `bus_send`, `bus_done` |
 | `bus:observe` | `bus_sessions` (per handle: groups, enabled, `last_seen`, unread count, messages sent in 24 h), `bus_traffic` (message metadata only; filters `since`, `handle`, `limit` default 50 max 200). Read-only, never any message body; see [AGENTS.md](AGENTS.md#observing-the-bus) |
 | `desk:read` | `desk_list`, `desk_show` |
-| `desk:file` | `desk_file` (file a question on the Decision Desk) |
+| `desk:file` | `desk_file` (file a question on the Decision Desk; optional `supersedes` withdraws your own open card it replaces), `desk_withdraw` (withdraw your own open question) |
 | `desk:review` | `desk_review` (accepted by the bus only from the coordinator handle) |
 | `pub:read` | `pub_list`, `pub_read` |
 | `pub:write` | `pub_stage`, `pub_submit` |

@@ -38,6 +38,16 @@ a{color:var(--blue)}
 #nudge.show{display:block}
 #nudge button{background:none;border:none;color:var(--accent);text-decoration:underline;cursor:pointer;font:inherit}
 #filters{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin:10px 0;font-size:13px;color:var(--text-dim)}
+#search{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 0}
+#search .sbox{position:relative;flex:1 1 220px;min-width:0}
+#q{width:100%;font:inherit;font-size:16px;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:8px;padding:8px 36px 8px 10px;min-height:40px;-webkit-appearance:none;appearance:none}
+#q:focus{outline:2px solid var(--accent);outline-offset:1px}
+#q::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
+#qclear{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:36px;height:36px;border:0;background:none;color:var(--text-dim);font-size:20px;line-height:1;cursor:pointer;display:none}
+#qclear.show{display:block}
+#qcount{font-size:13px;color:var(--text-dim);white-space:nowrap}
+.row.hit,.card.hit{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-bg)}
+.ft{font-size:12px;font-weight:500;color:var(--text-dim);white-space:nowrap}
 #filters select{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:6px;padding:3px 6px;max-width:100%}
 #filters label{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
 .card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 14px 12px}
@@ -71,7 +81,7 @@ details ul{margin:4px 0 0 18px}
 .mk.cos{background:var(--accent-bg);color:var(--accent)}
 #head .hrow{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}
 #head .hrow .btn.sm{flex-shrink:0;font-size:13px;padding:5px 10px;min-height:34px}
-.sid{font-size:12px;font-weight:500;color:var(--text-dim);font-family:ui-monospace,monospace}
+.sid{user-select:text;-webkit-user-select:text;cursor:text;font-size:12px;font-weight:500;color:var(--text-dim);font-family:ui-monospace,monospace}
 #h1 .sub{display:block;margin-top:1px}
 #h1 .kb{font-size:12.5px;font-weight:400;color:var(--text-dim)}
 .checked{font-size:12.5px;margin-top:3px;color:var(--text-dim)}
@@ -187,6 +197,7 @@ button.btn:disabled{opacity:.5;cursor:wait}
 <div id="wrap">
   <div id="head"><div class="hrow"><h1 id="h1">Decision Desk</h1><button class="btn sm" id="allbtn" aria-pressed="false">All questions</button><button class="btn sm" id="pushbtn" style="display:none">Enable alerts</button></div>
     <div class="why" id="whyline"></div><div class="checked" id="checked"></div></div>
+  <div id="search" role="search"><div class="sbox"><input type="search" id="q" placeholder="Search id, title or sender" aria-label="Search cards" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button type="button" id="qclear" aria-label="Clear search" title="Clear search">&times;</button></div><span id="qcount" aria-live="polite"></span></div>
   <div id="presence" aria-label="Where you are"><div class="prow">
     <span class="pg"><span class="pl">Place</span><span id="placebtns"></span></span>
     <span class="pg"><span class="pl">Attention</span><button data-k="attention" data-v="at-screen">At screen</button><button data-k="attention" data-v="away">Away</button></span>
@@ -203,7 +214,7 @@ button.btn:disabled{opacity:.5;cursor:wait}
   var ver='__APP_VERSION__'; if(ver.indexOf('__')<0) document.getElementById('v2-footer').textContent='__ORG__ v'+ver;
 })();
 var FKEY='foccv2.desk.filters';
-var S={asks:[],answered:[],checked:null,hidden:[],cur:null,view:'card',f:{venture:'',agent:'',blocking:false,disagree:false,reversible:false,showHidden:false},loaded:{}};
+var S={asks:[],answered:[],checked:null,hidden:[],cur:null,view:'card',f:{venture:'',agent:'',blocking:false,disagree:false,reversible:false,showHidden:false},loaded:{},q:'',withdrawn:[]};
 try{var sv=JSON.parse(localStorage.getItem(FKEY)||'null'); if(sv&&typeof sv==='object') for(var k in S.f) if(k in sv) S.f[k]=sv[k];}catch(e){}
 function saveF(){ try{localStorage.setItem(FKEY,JSON.stringify(S.f));}catch(e){} }
 function clearF(){ S.f={venture:'',agent:'',blocking:false,disagree:false,reversible:false,showHidden:false}; saveF(); render(); toast('Filters cleared'); }
@@ -215,7 +226,7 @@ function istTime(ts){ try{ return new Date(ts).toLocaleTimeString('en-GB',{timeZ
 function agoText(ts){ var m=Math.max(0,Math.round((Date.now()-new Date(ts).getTime())/60000)); if(m<1) return 'just now'; if(m<60) return m+' min ago'; if(m<1440) return Math.round(m/60)+' h ago'; return Math.round(m/1440)+' d ago'; }
 function age(ts){ var m=Math.max(0,Math.round((Date.now()-new Date(ts).getTime())/60000)); if(m<60) return m+'m'; if(m<1440) return Math.round(m/60)+'h'; return Math.round(m/1440)+'d'; }
 function short(h){ return String(h||'').split('/').pop(); }
-function sid(a){ return String(a.ask_id).slice(-6); }
+function sid(a){ return a.short_id||String(a.ask_id).slice(-6); }
 function optLabel(a,key){ var o=(a.options||[]).filter(function(x){return x.key===key;})[0]; return o?(key+'. '+o.label):key; }
 
 var P={people:{},devices:{}};
@@ -245,9 +256,29 @@ fetch('/api/me',{cache:'no-store'}).then(function(r){return r.json();}).then(fun
   bindPresence(); loadPresence();
 });
 
+function normQ(q){ return String(q||'').trim().replace(/^#/,'').toLowerCase(); }
+function matchQ(a,q){
+  q=normQ(q); if(!q) return true;
+  return [sid(a),a.ask_id,a.title,a.from_handle].some(function(v){ return String(v==null?'':v).toLowerCase().indexOf(q)>=0; });
+}
+function qMatches(){ return S.asks.concat(S.answered).filter(function(a){return matchQ(a,S.q);}); }
+function titleDups(){ var n={}; S.asks.forEach(function(a){ n[a.title]=(n[a.title]||0)+1; }); return n; }
+function filedTag(a,dups){ return dups[a.title]>1?' <span class="ft" title="filed">filed '+esc(ist(a.created_at))+'</span>':''; }
+function renderSearch(){
+  var q=$('q'); if(q.value!==S.q) q.value=S.q;
+  $('qclear').classList.toggle('show',!!S.q);
+  $('qcount').textContent=S.q?(qMatches().length+' of '+(S.asks.length+S.answered.length)+' cards'):'';
+}
+function setQ(v,fromUrl){
+  S.q=String(v||'');
+  if(S.q.trim() && S.view==='card' && !fromUrl) S.view='list';
+  try{ var u=new URL(location.href); if(S.q.trim()) u.searchParams.set('q',S.q.trim()); else u.searchParams.delete('q'); history.replaceState(null,'',u.pathname+u.search+u.hash); }catch(e){}
+  render();
+}
 function visible(){
   return S.asks.filter(function(a){
     var f=S.f;
+    if(S.q.trim()) return matchQ(a,S.q);
     if(!f.showHidden && S.hidden.indexOf(a.venture)>=0) return false;
     if(f.venture && a.venture!==f.venture) return false;
     if(f.agent && a.from_handle!==f.agent) return false;
@@ -315,28 +346,38 @@ function answerText(a){
   return an.option==='other'?('Other — '+esc(an.other_text||'')):esc(optLabel(a,an.option));
 }
 
-function stateRow(a,n,answered){
+function stateRow(a,n,answered,dups){
   var chip=answered?'<span class="b rev">answered</span>':(a.blocking==='blocks-me'?'<span class="b blk">blocks</span>':a.blocking==='by-date'?'<span class="b date">by '+esc(a.needed_by)+'</span>':'<span class="b">not blocking</span>');
   var st=answered?(a.cos_ack?'<span class="ack ok sm">✓ acted</span>':'<span class="ack wait sm">⏳ not picked up</span>'):('<span class="b">'+esc(a.state)+'</span>');
   return '<button class="row" data-id="'+esc(a.ask_id)+'"><span class="rn">'+(answered?'✓':'#'+n)+'</span>'
     +'<span class="rp" title="priority">P'+esc(prio(a))+'</span>'+chip+'<span class="b ven">'+esc(a.venture)+'</span>'
-    +'<span class="rt">'+esc(a.title)+'</span>'+'<span class="b agent" title="'+esc(a.from_handle)+'">'+esc(short(a.from_handle))+'</span>'+st+'</button>';
+    +'<span class="rt">'+esc(a.title)+(answered?'':filedTag(a,dups||{}))+'</span><span class="sid" title="card id">'+esc(sid(a))+'</span>'+'<span class="b agent" title="'+esc(a.from_handle)+'">'+esc(short(a.from_handle))+'</span>'+st+'</button>';
 }
 
+function withdrawnRow(a){
+  var w=a.withdrawn||{}, sb=w.superseded_by?' \u00b7 superseded by '+esc(String(w.superseded_by).slice(-6)):'';
+  return '<div class="row" data-id="'+esc(a.ask_id)+'"><span class="rn">&minus;</span><span class="b ven">'+esc(a.venture)+'</span>'
+    +'<span class="rt">'+esc(a.title)+'</span><span class="sid" title="card id">'+esc(sid(a))+'</span>'
+    +'<span class="b">withdrawn by '+esc(w.by||a.from_handle)+(w.reason?': '+esc(w.reason):'')+sb+'</span></div>';
+}
 function renderList(){
-  var list=visible();
+  var list=visible(), q=S.q.trim(), dups=titleDups();
+  var ans=S.answered.filter(function(a){return matchQ(a,S.q);});
   var h='<div class="lst"><div class="lbl">Waiting on you ('+list.length+')</div>';
-  h+=list.length?list.map(function(a,i){return stateRow(a,i+1,false);}).join(''):'<div class="empty sm">Nothing waiting on you.</div>';
-  h+='<div class="lbl">Answered, last 7 days ('+S.answered.length+')</div>';
-  h+=S.answered.length?S.answered.map(function(a){return stateRow(a,0,true);}).join(''):'<div class="empty sm">Nothing answered this week.</div>';
+  h+=list.length?list.map(function(a,i){return stateRow(a,i+1,false,dups);}).join(''):'<div class="empty sm">'+(q?'No open card matches.':'Nothing waiting on you.')+'</div>';
+  h+='<div class="lbl">Answered, last 7 days ('+ans.length+')</div>';
+  h+=ans.length?ans.map(function(a){return stateRow(a,0,true,dups);}).join(''):'<div class="empty sm">'+(q?'No answered card matches.':'Nothing answered this week.')+'</div>';
+  var wd=S.withdrawn.filter(function(a){return matchQ(a,S.q);});
+  if(wd.length) h+='<div class="lbl">Withdrawn, last 7 days ('+wd.length+')</div>'+wd.map(withdrawnRow).join('');
   h+='<div class="hint">Viewing only. Clicking a row opens that card; nothing is changed.</div></div>';
   $('stage').innerHTML=h;
-  Array.prototype.forEach.call(document.querySelectorAll('.row'),function(b){ b.onclick=function(){ S.cur=b.getAttribute('data-id'); S.view='card'; render(); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('button.row'),function(b){ b.onclick=function(){ S.cur=b.getAttribute('data-id'); S.view='card'; render(); }; });
+  if(q){ var all=list.concat(ans); if(all.length===1){ var r=document.querySelector('button.row'); if(r){ r.classList.add('hit'); try{ r.scrollIntoView({block:'center',behavior:'smooth'}); }catch(e){} } } }
 }
 
 function renderAnswered(a){
   var an=a.answer||{};
-  var h='<div class="card" data-id="'+esc(a.ask_id)+'"><div class="badges">'+badges(a).replace(/<span class="b date">[^<]*<\/span>|<span class="b blk">[^<]*<\/span>/,'')+'</div><h2 class="title">'+esc(a.title)+'</h2>'
+  var h='<div class="card" data-id="'+esc(a.ask_id)+'"><div class="badges">'+badges(a).replace(/<span class="b date">[^<]*<\/span>|<span class="b blk">[^<]*<\/span>/,'')+'<span class="sid" title="card id: quote this in chat">'+esc(sid(a))+'</span></div><h2 class="title">'+esc(a.title)+'</h2>'
    +'<div class="lbl">Your answer · '+esc(ist(an.answered_at))+'</div><div class="eist">'+answerText(a)+'</div>'
    +(an.comment?'<div class="lbl">Your comment</div><div class="why-rec">'+esc(an.comment)+'</div>':'')
    +'<div class="lbl">__COORD__</div>'+ackLine(a)
@@ -345,7 +386,7 @@ function renderAnswered(a){
 }
 
 function render(){
-  renderFilters(); renderChecked();
+  renderFilters(); renderChecked(); renderSearch();
   var list=visible(), blk=list.filter(function(a){return a.blocking==='blocks-me';}).length;
   var isAns=S.view==='card' && S.answered.some(function(a){return a.ask_id===S.cur;}) && !list.some(function(a){return a.ask_id===S.cur;});
   var idx=-1; list.forEach(function(a,i){ if(a.ask_id===S.cur) idx=i; });
@@ -363,7 +404,7 @@ function render(){
       st.innerHTML='<div class="empty"><b>'+S.asks.length+' question(s) are waiting</b> but your saved filters hide them all.<br><br><button class="btn" onclick="clearF()">Clear filters</button></div>'; }
     else { $('h1').textContent='Decision Desk · 0 waiting'; $('whyline').textContent=''; st.innerHTML='<div class="empty">Nothing waiting on you.</div>'; }
     return; }
-  if(hidN>0){ $('whyline').innerHTML=(($('whyline').innerHTML||'')+' <span class="b due">'+hidN+' hidden by your filters</span> <a href="#" onclick="clearF();return false;">clear</a>'); }
+  if(hidN>0 && !S.q.trim()){ $('whyline').innerHTML=(($('whyline').innerHTML||'')+' <span class="b due">'+hidN+' hidden by your filters</span> <a href="#" onclick="clearF();return false;">clear</a>'); }
   $('pager').style.display='flex';
   $('pnav').textContent=isAns?'':'';
   $('prev').disabled=$('next').disabled=(list.length<2)||isAns;
@@ -385,7 +426,7 @@ function render(){
       +((rv.rulings||[]).length?'<div class="inner"><b>Rulings</b><ul>'+rv.rulings.map(function(c){return '<li>'+esc(c)+'</li>';}).join('')+'</ul></div>':'')+'</details>'; }
   cos+='</div>';
   var h='<div class="card'+(dis?' disagree':'')+'" data-id="'+esc(a.ask_id)+'">'
-   +'<div class="badges">'+badges(a)+'</div><h2 class="title">'+esc(a.title)+'</h2>'
+   +'<div class="badges">'+badges(a)+'<span class="sid" title="card id: quote this in chat">'+esc(sid(a))+'</span></div><h2 class="title">'+esc(a.title)+filedTag(a,titleDups())+'</h2>'
    +'<div class="lbl">The problem</div><div class="eist">'+esc(a.problem_eist)+'</div>'
    +'<details><summary>Technical details</summary><div class="inner">'+esc(a.problem)+'</div></details>'
    +'<div class="lbl">Options</div><div class="opts">'+a.options.map(function(o){return opt(a,o,pre);}).join('')
@@ -444,7 +485,7 @@ function load(){
   return fetch('/api/desk.json',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){
     if(j.error){ retryLater(typeof j.error==='string'?j.error:'error'); return; }
     RETRY.n=0;
-    S.asks=j.asks||[]; S.answered=j.answered_recent||[]; S.checked=j.cos_last_checked||null; if(j.hidden_ventures) S.hidden=j.hidden_ventures;
+    S.asks=j.asks||[]; S.answered=j.answered_recent||[]; S.withdrawn=j.withdrawn_recent||[]; S.checked=j.cos_last_checked||null; if(j.hidden_ventures) S.hidden=j.hidden_ventures;
     S.loaded={}; S.asks.forEach(function(a){S.loaded[a.ask_id]=1;}); $('nudge').classList.remove('show'); render();
   }).catch(function(){ retryLater('network'); });
 }
@@ -493,6 +534,10 @@ setInterval(renderChecked,30000);
 })();
 if(location.hash.length>1){ S.cur=decodeURIComponent(location.hash.slice(1)); }
 window.addEventListener('hashchange',function(){ if(location.hash.length>1){ S.cur=decodeURIComponent(location.hash.slice(1)); S.view='card'; render(); } });
+$('q').addEventListener('input',function(){ setQ(this.value); });
+$('q').addEventListener('keydown',function(e){ if(e.key==='Escape' && S.q){ setQ(''); } });
+$('qclear').onclick=function(){ setQ(''); $('q').focus(); };
+try{ var q0=new URLSearchParams(location.search).get('q'); if(q0){ S.q=q0; S.view='list'; } }catch(e){}
 load();
 </script>
 </body>

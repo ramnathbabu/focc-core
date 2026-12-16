@@ -43,6 +43,7 @@ class PubDesk:
         self.s, self.auth = s, auth
         self.root = Path(s.paths.pub_v2)
         self.repo = Path(s.paths.pub_root) / "promoted"
+        self.audit = None            # set by the web app: a callable taking one audit entry
 
     # ---- helpers
     def _checker(self):
@@ -92,8 +93,33 @@ class PubDesk:
                 c.close()
             sub["desk_card"] = {"ask_id": rec["ask_id"], "at": pub_v2.now_iso()}
             pub_v2.write_json(d / "submission.json", sub)
+            self._withdraw_older(d, st, rec)
             made += 1
         return made
+
+    def _withdraw_older(self, new_dir: Path, st: dict, new: dict) -> None:
+        """A re-submission of the same bundle by the same publisher replaces that publisher's older open card for it."""
+        for d in self._subs():
+            if d == new_dir:
+                continue
+            old = pub_v2.status_of(d)
+            old_card = (pub_v2.read_json(d / "submission.json").get("desk_card") or {}).get("ask_id")
+            if not old_card or old["handle"] != st["handle"] or old["bundle"] != st["bundle"] or old_card == new["ask_id"]:
+                continue
+            c = self._conn()
+            try:
+                cur = asks_mod.get(c, old_card)
+                if cur is None or cur["from_handle"] != st["handle"] or cur["state"] != "open":
+                    continue
+                reason = f"superseded by {new['ask_id'][-6:]}"
+                done = asks_mod.withdraw(c, old_card, reason, new["ask_id"], st["handle"], open_only=True)
+            except asks_mod.AskError:
+                continue
+            finally:
+                c.close()
+            if self.audit:
+                self.audit({"at": done["withdrawn"]["at"], "event": "desk-withdraw", "ask_id": old_card, "action": "withdraw", "by": st["handle"],
+                            "reason": reason, "superseded_by": new["ask_id"], "source": "pub-resubmission"})
 
     def _card(self, st: dict, sub: dict, sid: str) -> dict:
         m = sub.get("manifest") or {}

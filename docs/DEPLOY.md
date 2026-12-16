@@ -82,7 +82,7 @@ The archive contains secrets and the VAPID key: store it like a password file (e
 
 ## Rollback
 
-Start the previous tag with the previous `core_requires` / `FOCC_CORE_VERSION`. Migrations only add tables and columns, so the previous release runs against the same volume. If a release misbehaves badly, stop the stack, restore the pre-upgrade backup into the volume, and start the previous tag.
+Start the previous tag with the previous `core_requires` / `FOCC_CORE_VERSION`. The instance pins `core_requires` to a release line, so rolling back across a line (for example 0.9.x to 0.8.x) also needs the pin set back; otherwise the container refuses to start. Migrations only add tables and columns, so the previous release runs against the same volume. If a release misbehaves badly, stop the stack, restore the pre-upgrade backup into the volume, and start the previous tag.
 
 ## Architecture notes and limits
 

@@ -22,6 +22,18 @@ class DeskError(Exception):
         self.status, self.detail = status, detail
 
 
+SHORT_ID_LEN = 6
+
+
+def short_id(ask_id) -> str:
+    """The last 6 characters of an ask id: what people quote in chat."""
+    return str(ask_id or "")[-SHORT_ID_LEN:]
+
+
+def with_short_id(a: dict) -> dict:
+    return {**a, "short_id": short_id(a.get("ask_id"))}
+
+
 def sort_key(a: dict):
     reviewed = a.get("priority") is not None
     disagree = (a.get("cos_review") or {}).get("verdict") == "disagree"
@@ -63,11 +75,12 @@ class BusDesk:
 
     def queue(self) -> dict:
         q = self._call("GET", "/desk/queue")
-        asks = sorted(q.get("asks", []), key=sort_key)
+        asks = [with_short_id(a) for a in sorted(q.get("asks", []), key=sort_key)]
         return {"asks": asks, "count": len(asks),
                 "blocking": sum(1 for a in asks if a.get("blocking") == "blocks-me"),
                 "today": q.get("today"), "hidden_ventures": self.hidden,
-                "answered_recent": q.get("answered_recent", []),
+                "answered_recent": [with_short_id(a) for a in q.get("answered_recent", [])],
+                "withdrawn_recent": [with_short_id(a) for a in q.get("withdrawn_recent", [])],
                 "cos_last_checked": q.get("cos_last_checked")}
 
     def act(self, body: dict, user_handle: str) -> dict:

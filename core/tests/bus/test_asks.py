@@ -355,3 +355,61 @@ def test_desk_guard_private_scope_admits_internal_network_but_still_needs_secret
     pub = TestClient(__import__("focc_core.bus.app", fromlist=["app"]).app, client=("8.8.8.8", 4000))
     assert pub.post("/desk/act", json=body, headers=h).status_code == 403               # public address never
     assert internal.post("/desk/act", json=body, headers=h).status_code == 200
+
+
+# ---- publisher-only withdraw and supersede -------------------------------------------------------------------
+
+def _wd(desk, aid, who=A, **body):
+    return desk.c.post(f"/ask/{aid}/withdraw", headers=hdr(who), json={"reason": "no longer needed", "open_only": True, **body})
+
+
+def test_withdraw_records_reason_and_audit(desk):
+    aid = desk.ask().json()["ask_id"]
+    r = _wd(desk, aid[-6:])                                   # short id works
+    assert r.status_code == 200 and r.json()["state"] == "withdrawn"
+    assert r.json()["withdrawn"]["by"] == A and r.json()["withdrawn"]["reason"] == "no longer needed"
+    q = desk.loop.get("/desk/queue", headers={"X-Desk-Secret": SECRET}).json()
+    assert [x["ask_id"] for x in q["asks"]] == [] and [x["ask_id"] for x in q["withdrawn_recent"]] == [aid]
+    line = json.loads(desk.audit.read_text().splitlines()[-1])
+    assert line["action"] == "withdraw" and line["ask_id"] == aid and line["by"] == A
+
+
+def test_withdraw_is_publisher_only_even_for_the_coordinator(desk):
+    aid = desk.ask().json()["ask_id"]
+    assert _wd(desk, aid, who=B).status_code == 404
+    assert _wd(desk, aid, who=COS).status_code == 404
+    assert desk.c.get("/asks", headers=hdr(A)).json()["asks"][0]["state"] == "open"
+
+
+def test_withdraw_open_only_and_needs_reason(desk):
+    aid = desk.ask().json()["ask_id"]
+    assert desk.c.post(f"/ask/{aid}/withdraw", headers=hdr(A), json={"open_only": True}).status_code == 422
+    desk.act({"ask_id": aid, "action": "defer", "until": "2999-01-01"})
+    assert _wd(desk, aid).status_code == 409                 # deferred is not open
+    other = desk.ask().json()["ask_id"]
+    desk.act({"ask_id": other, "action": "answer", "option": "A"})
+    assert _wd(desk, other).status_code == 409
+
+
+def test_supersede_chain_withdraws_each_old_card(desk):
+    a1 = desk.ask().json()["ask_id"]
+    a2 = desk.ask({**GOOD, "supersedes": a1}).json()["ask_id"]
+    a3 = desk.ask({**GOOD, "supersedes": a2[-6:]}).json()["ask_id"]
+    rec = {x["ask_id"]: x for x in desk.c.get("/asks", headers=hdr(A)).json()["asks"]}
+    assert [k for k, v in rec.items() if v["state"] == "open"] == [a3]
+    assert rec[a1]["withdrawn"]["reason"] == f"superseded by {a2[-6:]}" and rec[a1]["withdrawn"]["superseded_by"] == a2
+    assert rec[a2]["withdrawn"]["reason"] == f"superseded by {a3[-6:]}"
+    assert [json.loads(x)["ask_id"] for x in desk.audit.read_text().splitlines() if '"withdraw"' in x] == [a1, a2]
+
+
+def test_failed_filing_withdraws_nothing(desk):
+    mine = desk.ask().json()["ask_id"]
+    theirs = desk.ask(who=B).json()["ask_id"]
+    bad = {**GOOD, "options": []}
+    assert desk.ask({**bad, "supersedes": mine}).status_code == 422                 # invalid new card
+    assert desk.ask({**GOOD, "supersedes": theirs}).status_code == 403              # not their card
+    assert desk.ask({**GOOD, "supersedes": "ask-nope-000000"}).status_code == 403    # unknown
+    _wd(desk, mine)
+    assert desk.ask({**GOOD, "supersedes": mine}).status_code == 409                 # no longer open
+    states = {x["ask_id"]: x["state"] for x in desk.c.get("/asks", headers=hdr(COS)).json()["asks"]}
+    assert states[theirs] == "open" and list(states.values()).count("open") == 1 and len(states) == 2

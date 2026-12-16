@@ -2264,9 +2264,13 @@ async def ask_create(request: Request):
     c = _conn()
     try:
         try:
-            rec, warns = asks_mod.create(c, who, b)
+            sup = b.get("supersedes") if isinstance(b, dict) else None
+            rec, warns = asks_mod.create(c, who, b, supersedes=sup if isinstance(sup, str) and sup.strip() else None)
         except asks_mod.AskError as e:
             _ask_err(e)
+        if rec.get("supersedes"):
+            _desk_audit({"at": asks_mod.now_iso(), "ask_id": rec["supersedes"], "action": "withdraw", "by": who,
+                         "reason": f"superseded by {rec['ask_id'][-6:]}", "superseded_by": rec["ask_id"]})
         _notify_cos_ask(c, who, f"desk: new ask {rec['ask_id']} \u2014 {rec['title']}",
                         f"from: {who}\nventure: {rec['venture']}\nblocking: {rec['blocking']}  "
                         f"reversible: {rec['reversible']}\nagent recommends: {rec['recommended']}\n\n"
@@ -2344,17 +2348,29 @@ async def ask_ack(request: Request, ask_id: str):
 
 
 @app.post("/ask/{ask_id}/withdraw")
-def ask_withdraw(request: Request, ask_id: str):
+async def ask_withdraw(request: Request, ask_id: str):
+    """Only the filer may withdraw. With a JSON body {reason, superseded_by?, open_only?} the reason is recorded;
+    open_only (what the agent tool sends) restricts it to cards still open. The body is optional (older callers)."""
     who = _ask_caller(request)
+    b = await _ask_json(request)
     c = _conn()
     try:
+        try:
+            ask_id = asks_mod.resolve_own_open(c, who, ask_id)
+        except asks_mod.AskError as e:
+            _ask_err(e)
         rec = asks_mod.get(c, ask_id)
         if rec is None or rec["from_handle"] != who:
             raise HTTPException(status_code=404, detail="no such ask")
+        sup = b.get("superseded_by")
         try:
-            return asks_mod.withdraw(c, ask_id)
+            rec = asks_mod.withdraw(c, ask_id, b.get("reason") if isinstance(b.get("reason"), str) else None,
+                                    sup if isinstance(sup, str) else None, who, open_only=bool(b.get("open_only")))
         except asks_mod.AskError as e:
             _ask_err(e)
+        _desk_audit({"at": rec["withdrawn"]["at"], "ask_id": ask_id, "action": "withdraw", "by": who,
+                     "reason": rec["withdrawn"]["reason"], "superseded_by": rec["withdrawn"]["superseded_by"]})
+        return rec
     finally:
         c.close()
 
