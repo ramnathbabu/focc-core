@@ -12,6 +12,7 @@ import secrets
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 
+from focc_core import desk_people
 from focc_core.config import get_settings
 
 SCHEMA = """
@@ -39,6 +40,9 @@ BLOCKING = ("blocks-me", "not-blocking", "by-date")
 VERDICTS = ("agree", "caveat", "disagree", "cant-verify")
 ACTIONS = ("answer", "defer", "more-info", "drop")
 ACTION_STATE = {"answer": "answered", "defer": "deferred", "more-info": "more-info", "drop": "dropped"}
+CLASSES = ("admin", "team")
+DEFAULT_CLASS = "team"
+_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,39}$")
 HIDDEN_VENTURES = tuple(get_settings().tenants.hidden)
 
 REQUIRED_STR = ("title", "venture", "problem", "problem_eist", "recommended_why")
@@ -131,6 +135,24 @@ def validate(b: dict, trusted: bool = False) -> tuple[dict, list[str]]:
         errs.append(f"title: at most {TITLE_MAX} chars (got {len(out['title'])})")
     if "venture" in out:
         out["venture"] = out["venture"].lower()
+
+    if "class" in b:
+        if b["class"] not in CLASSES:
+            errs.append(f"class: one of {', '.join(CLASSES)} (default {DEFAULT_CLASS})")
+        else:
+            out["class"] = b["class"]
+    fn = b.get("function")
+    if fn not in (None, ""):
+        if not isinstance(fn, str) or not _KEY_RE.match(fn.strip().lower()):
+            errs.append("function: a short key such as website, ops, marketing or finance")
+        else:
+            out["function"] = fn.strip().lower()
+    ra = b.get("recommended_approver")
+    if ra not in (None, ""):
+        if not isinstance(ra, str) or len(ra.strip()) > 80:
+            errs.append("recommended_approver: a user handle")
+        else:
+            out["recommended_approver"] = ra.strip()
 
     opts = b.get("options")
     clean_opts: list[dict] = []
@@ -239,6 +261,21 @@ def validate(b: dict, trusted: bool = False) -> tuple[dict, list[str]]:
 def init(conn: sqlite3.Connection) -> None:
     conn.executescript(SCHEMA)
     conn.commit()
+    migrate(conn)
+
+
+def migrate(conn: sqlite3.Connection) -> int:
+    """Cards filed before classes and approvers existed become team cards owned by the first admin."""
+    rows = conn.execute("SELECT ask_id, data FROM asks WHERE json_extract(data, '$.class') IS NULL").fetchall()
+    if not rows:
+        return 0
+    admin = desk_people.first_admin()
+    for r in rows:
+        d = json.loads(r["data"])
+        d.update({"class": DEFAULT_CLASS, "approver": admin, "approver_source": "migration"})
+        conn.execute("UPDATE asks SET data=? WHERE ask_id=?", (json.dumps(d), r["ask_id"]))
+    conn.commit()
+    return len(rows)
 
 
 def _row(r) -> dict:
@@ -272,7 +309,14 @@ def create(conn, handle: str, body: dict, trusted: bool = False, supersedes: str
     if supersedes:
         supersedes = resolve_own_open(conn, handle, supersedes)
         check_supersedable(conn, handle, supersedes)
-    rec = {**fields, "cos_review": None, "priority": None, "why_here": None,
+    klass = fields.pop("class", DEFAULT_CLASS)
+    approver, source = desk_people.resolve_approver(klass=klass, venture=fields["venture"], function=fields.get("function"),
+                                                    recommended=fields.get("recommended_approver"))
+    if fields.get("recommended_approver") and source != "recommended":
+        warns.append(f"recommended_approver {fields['recommended_approver']!r} is not an active "
+                     f"{'admin' if klass == 'admin' else 'user who can answer'}; resolved to {approver or 'nobody yet'} ({source})")
+    rec = {**fields, "class": klass, "approver": approver, "approver_source": source,
+           "informed": desk_people.informed_for(venture=fields["venture"], function=fields.get("function")), "cos_review": None, "priority": None, "why_here": None,
            "answer": None, "defer_until": None, "comments": []}
     if supersedes:
         rec["supersedes"] = supersedes
@@ -433,6 +477,60 @@ def update(conn, ask_id: str, b: dict) -> dict:
     return rec
 
 
+def card_class(rec: dict) -> str:
+    return rec.get("class") or DEFAULT_CLASS
+
+
+def visible_to(rec: dict, *, is_admin: bool = False, agent: str | None = None) -> bool:
+    """Team cards are for everyone. Admin cards: admin users, and the agent that filed the card."""
+    if card_class(rec) != "admin":
+        return True
+    return bool(is_admin or (agent and rec.get("from_handle") == agent))
+
+
+def filter_visible(items: list[dict], *, is_admin: bool = False, agent: str | None = None) -> list[dict]:
+    return [r for r in items if visible_to(r, is_admin=is_admin, agent=agent)]
+
+
+def reassign(conn, ask_id: str, to: str, reason: str, by: str, by_is_admin: bool) -> tuple[dict, str]:
+    """Move a live team card to another active user. The current approver or an admin may; a reason is required."""
+    rec = _need(conn, ask_id)
+    if rec["state"] not in ACTIONABLE:
+        raise AskError(409, [f"ask is {rec['state']}; only live cards can be reassigned"])
+    if card_class(rec) == "admin":
+        raise AskError(409, ["admin cards stay with an admin and cannot be reassigned"])
+    if not (by_is_admin or by == rec.get("approver")):
+        raise AskError(403, ["only the current approver or an admin can reassign this card"])
+    reason = reason.strip() if isinstance(reason, str) else ""
+    if not reason:
+        raise AskError(422, ["reason: required"])
+    to = to.strip() if isinstance(to, str) else ""
+    if not desk_people.can_approve(to):
+        raise AskError(422, [f"to: {to or '(empty)'} is not an active user who can answer cards"])
+    prev = rec.get("approver") or ""
+    if to == prev:
+        raise AskError(409, [f"{to} is already the approver"])
+    rec["approver"], rec["approver_source"] = to, "reassigned"
+    rec.setdefault("reassignments", []).append({"at": now_iso(), "from": prev, "to": to, "by": by, "reason": reason[:500]})
+    _save(conn, rec)
+    return rec, prev
+
+
+def propose_approver(conn, ask_id: str, handle: str, approver: str, reason: str) -> dict:
+    """An agent's suggestion: recorded as a note only. A person makes the change."""
+    rec = _need(conn, ask_id)
+    approver = approver.strip() if isinstance(approver, str) else ""
+    reason = reason.strip() if isinstance(reason, str) else ""
+    if not approver or not reason:
+        raise AskError(422, ["approver and reason are both required"])
+    if rec["state"] not in ACTIONABLE:
+        raise AskError(409, [f"ask is {rec['state']}; only live cards take a proposal"])
+    rec.setdefault("notes", []).append({"at": now_iso(), "by": handle, "kind": "approver-proposal",
+                                        "approver": approver[:80], "reason": reason[:500]})
+    _save(conn, rec)
+    return rec
+
+
 def act(conn, b: dict) -> tuple[dict, str]:
     """Apply a Desk action. Returns (ask, action). Raises AskError."""
     ask_id = b.get("ask_id")
@@ -449,6 +547,10 @@ def act(conn, b: dict) -> tuple[dict, str]:
     if not isinstance(actor, str) or not actor.strip():
         raise AskError(422, ["answered_by: the authenticated approver's handle is required"])
     actor = actor.strip()[:80]
+    if "actor_may_override" in b and not b["actor_may_override"] and actor != rec.get("approver"):
+        if card_class(rec) == "admin":
+            raise AskError(404, [f"no such ask: {rec['ask_id']}"])
+        raise AskError(403, [f"only the approver ({rec.get('approver') or 'nobody yet'}) or an admin can answer this card"])
     if action == "answer":
         opt = b.get("option")
         keys = {o["key"] for o in rec["options"]}
@@ -492,10 +594,9 @@ def queue(conn, today: date | None = None, now: datetime | None = None) -> dict:
     answered = [r for r in list_asks(conn, state="answered")
                 if (r.get("answer") or {}).get("answered_at", "") >= cutoff.isoformat(timespec="seconds")]
     answered.sort(key=lambda r: (r.get("answer") or {}).get("answered_at", ""), reverse=True)
-    wd = [r for r in list_asks(conn, state="withdrawn")
-          if (r.get("withdrawn") or {}).get("at", "") >= cutoff.isoformat(timespec="seconds")]
-    wd.sort(key=lambda r: r["withdrawn"]["at"], reverse=True)
-    return {"asks": rows, "today": t, "answered_recent": answered, "withdrawn_recent": wd, "cos_last_checked": cos_last_checked(conn)}
+    wd = list_asks(conn, state="withdrawn")
+    wd.sort(key=lambda r: (r.get("withdrawn") or {}).get("at", ""), reverse=True)
+    return {"asks": rows, "today": t, "answered_recent": answered, "withdrawn": wd, "cos_last_checked": cos_last_checked(conn)}
 
 
 def option_label(rec: dict, key: str) -> str:

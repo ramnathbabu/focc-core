@@ -80,14 +80,19 @@ class BusDesk:
                 "blocking": sum(1 for a in asks if a.get("blocking") == "blocks-me"),
                 "today": q.get("today"), "hidden_ventures": self.hidden,
                 "answered_recent": [with_short_id(a) for a in q.get("answered_recent", [])],
-                "withdrawn_recent": [with_short_id(a) for a in q.get("withdrawn_recent", [])],
+                "withdrawn": [with_short_id(a) for a in q.get("withdrawn", [])],
                 "cos_last_checked": q.get("cos_last_checked")}
 
     def act(self, body: dict, user_handle: str) -> dict:
-        allowed = {k: body.get(k) for k in ("ask_id", "action", "option", "other_text", "comment", "until")
+        allowed = {k: body.get(k) for k in ("ask_id", "action", "option", "other_text", "comment", "until", "actor_may_override")
                    if body.get(k) is not None}
         allowed["answered_by"] = user_handle
         return self._call("POST", "/desk/act", allowed)
+
+    def reassign(self, body: dict, user_handle: str, is_admin: bool) -> dict:
+        allowed = {k: body.get(k) for k in ("ask_id", "to", "reason") if body.get(k) is not None}
+        allowed.update(by=user_handle, by_is_admin=bool(is_admin))
+        return self._call("POST", "/desk/reassign", allowed)
 
     def presence_get(self) -> dict:
         return self._call("GET", "/desk/presence")

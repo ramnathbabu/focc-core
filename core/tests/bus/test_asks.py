@@ -369,7 +369,7 @@ def test_withdraw_records_reason_and_audit(desk):
     assert r.status_code == 200 and r.json()["state"] == "withdrawn"
     assert r.json()["withdrawn"]["by"] == A and r.json()["withdrawn"]["reason"] == "no longer needed"
     q = desk.loop.get("/desk/queue", headers={"X-Desk-Secret": SECRET}).json()
-    assert [x["ask_id"] for x in q["asks"]] == [] and [x["ask_id"] for x in q["withdrawn_recent"]] == [aid]
+    assert [x["ask_id"] for x in q["asks"]] == [] and [x["ask_id"] for x in q["withdrawn"]] == [aid]
     line = json.loads(desk.audit.read_text().splitlines()[-1])
     assert line["action"] == "withdraw" and line["ask_id"] == aid and line["by"] == A
 

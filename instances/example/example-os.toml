@@ -33,6 +33,20 @@ hidden  = []
 [approval]
 approvers = []                          # user handles allowed to answer Desk questions; empty = any admin or core user
 
+# Who approves a Desk card when the filing agent names no recommended_approver. Values are user handles
+# (an active admin or core user). A card's function key wins over its venture key; the fallback is the first admin.
+# [desk.owners]                         # venture / product key -> approver
+# example = "bob"
+# [desk.functions]                      # common function key -> approver
+# google-ads = "bob"
+# ops        = "alice"
+# finance    = "alice"
+# quality    = "alice"
+# ip         = "alice"
+# marketing  = "bob"
+# [desk.informed]                       # function or venture key -> handles that are only notified, never approvers
+# finance = ["dana"]                    # e.g. an owner with no Desk seat who sends a weekly report
+
 # Roster: handles only (no emails, no passwords; set passwords with `focc-core user-add <handle>`).
 #   admin  = everything incl. settings        core   = everything except settings and user admin
 #   viewer = read-only, only the page scopes listed

@@ -16,7 +16,7 @@ def test_markup_and_script_are_present():
     assert "' of '+" in SRC and "' cards'" in SRC
     assert "URLSearchParams(location.search).get('q')" in SRC
     assert "scrollIntoView" in SRC and "classList.add('hit')" in SRC
-    assert "function matchQ(" in SRC and "S.answered.filter(function(a){return matchQ" in SRC
+    assert "function matchQ(" in SRC and "scoped(S.answered).filter(function(a){return matchQ" in SRC
 
 
 def test_search_uses_theme_variables_and_is_phone_friendly():
@@ -32,7 +32,8 @@ def test_identical_open_titles_show_their_filed_time():
 
 
 def test_withdrawn_cards_are_listed_in_history():
-    assert "withdrawn_recent" in SRC and "withdrawn by " in SRC and "superseded by " in SRC
+    assert "withdrawn_recent" not in SRC and "last 7 days)" not in SRC.split("function withdrawnRow")[1].split("function renderAnswered")[0].replace("Answered, last 7 days", "")
+    assert ">withdrawn</span>" in SRC and "superseded by " in SRC and "?q='+encodeURIComponent(" in SRC
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")

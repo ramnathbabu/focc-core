@@ -27,6 +27,8 @@ from focc_core.mcp_server import McpHttp
 from focc_core.oauth import OAuthServer
 from focc_core.web import oauth_routes
 from focc_core.web.limits import BodyLimit, Limiter, RateLimit
+from focc_core import desk_people
+from focc_core.bus import asks as asks_mod
 from focc_core.pub_desk import PREVIEW_CSP, PubDesk, PubDeskError
 from focc_core.webhooks import WebhookService
 from focc_core.config import Settings
@@ -255,11 +257,48 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
                 "places": list(s.presence.places), "org": s.org.name, "scopes": list(u.scopes)}
 
     @app.get("/api/desk.json")
-    def desk_json():
+    def desk_json(request: Request, include_withdrawn: str = "", q: str = ""):
+        search = q
+        u = user_of(request)
         try:
-            return JSONResponse(desk.queue(), headers=NO_CACHE)
+            q = desk.queue()
         except DeskError as e:
             return JSONResponse({"error": e.detail}, status_code=e.status, headers=NO_CACHE)
+        admin = bool(u and u.is_admin)
+        q = {**q, **{k: asks_mod.filter_visible(q.get(k, []), is_admin=admin)
+                     for k in ("asks", "answered_recent", "withdrawn")}}
+        q["count"] = len(q["asks"])
+        q["blocking"] = sum(1 for a in q["asks"] if a.get("blocking") == "blocks-me")
+        withdrawn = q.pop("withdrawn")
+        if include_withdrawn == "1" or search.strip():
+            q["asks"] = q["asks"] + withdrawn
+        if u is not None and u.can_answer:
+            q["people"] = [{"handle": p["handle"], "name": p["name"]} for p in desk_people.users(s)
+                           if p["role"] in desk_people.ANSWERING_ROLES]
+        return JSONResponse(q, headers=NO_CACHE)
+
+    @app.post("/api/desk/reassign")
+    async def desk_reassign(request: Request):
+        u = user_of(request)
+        if u is None or not u.can_answer:
+            audit({"ts": time.time(), "event": "desk-reassign-denied", "user": u.handle if u else None,
+                   "role": u.role if u else None})
+            return JSONResponse({"error": "your role may not reassign Desk cards"}, status_code=403)
+        try:
+            body = await request.json()
+            if not isinstance(body, dict):
+                raise ValueError
+        except ValueError:
+            return JSONResponse({"error": "body must be a JSON object"}, status_code=400)
+        try:
+            res = desk.reassign(body, u.handle, u.is_admin)
+        except DeskError as e:
+            audit({"ts": time.time(), "event": "desk-reassign-denied", "user": u.handle, "ask_id": body.get("ask_id"),
+                   "why": e.detail})
+            return JSONResponse({"error": e.detail}, status_code=e.status)
+        audit({"ts": time.time(), "event": "desk-reassign", "user": u.handle, "ask_id": body.get("ask_id"),
+               "to": body.get("to"), "reason": body.get("reason")})
+        return JSONResponse(res)
 
     @app.post("/api/desk/act")
     async def desk_act(request: Request):
@@ -306,6 +345,8 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
                 audit({"ts": time.time(), "event": "agent-" + ("approved" if body["option"] == APPROVE else "declined"),
                        "user": u.handle, "agent": enrol.handle})
                 return JSONResponse({"ok": True, "ask_id": enrol.ask_id, "state": "answered", "agent": enrol.handle})
+        pub_ok = review_dir is not None and pubdesk.can_decide(u)
+        body = {**body, "actor_may_override": bool(u.is_admin or pub_ok)}
         try:
             res = desk.act(body, u.handle)
         except DeskError as e:
