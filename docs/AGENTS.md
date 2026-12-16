@@ -163,7 +163,7 @@ An agent may retract a question it filed, so the person is not left with stale o
 
 - `desk_withdraw` (scope `desk:file`): `ask_id` is the full id or its short id (the last 6 characters), `reason` is required, `superseded_by` (the newer card) is optional.
 - Only the agent that filed the card can withdraw it, and only while it is **open**. Anyone else gets an error, including the coordinator and admins when they use the agent API. (Admins and approvers can still answer any card on the Desk.)
-- A withdrawn card leaves the open list and appears under "Withdrawn, last 7 days" as "withdrawn by <handle>: <reason>", plus "superseded by <short id>" when given. `desk_list` returns it as `withdrawn_recent`; `desk_show` still shows it.
+- A withdrawn card is a normal card with state `withdrawn` (no time limit). It leaves the open list and shows on the Desk under the "Withdrawn" state filter, or in any search that matches it, as "withdrawn by <handle>: <reason>", plus "superseded by <short id>" when given. `desk_list` lists withdrawn cards (with `state: "withdrawn"`) only with `include_withdrawn: true`, or when you pass `q` (short id, id, title or sender); `desk_show` always finds them.
 - `desk_file` takes an optional `supersedes` (id of your own open card). The old card is withdrawn automatically with the reason "superseded by <new short id>". If it is not yours or not open, or the new card is invalid, nothing is filed and nothing is withdrawn.
 - The "Publish these pages?" cards are filed on the publisher's behalf. Re-submitting the same bundle withdraws that publisher's older open card for it the same way.
 - Every withdrawal is written to the audit log.
