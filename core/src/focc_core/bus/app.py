@@ -2354,16 +2354,23 @@ async def ask_review(request: Request, ask_id: str):
 
 @app.post("/ask/{ask_id}/ack")
 async def ask_ack(request: Request, ask_id: str):
-    """The coordinator tells the approver their answer was picked up. No state change; repeatable (history in the audit jsonl)."""
+    """The coordinator, or the agent that filed the card, tells the approver their answer was acted on. No state change;
+    repeatable (history on the card and in the audit jsonl). {"answered_only": true} (the agent tool) refuses other states."""
     who = _ask_caller(request)
-    if not _is_cos(who):
-        raise HTTPException(status_code=403, detail="only the coordinator can acknowledge asks")
     b = await _ask_json(request)
     c = _conn()
     try:
         try:
-            asks_mod.touch_cos_checked(c)
-            rec, prev = asks_mod.ack(c, ask_id, b)
+            cos = _is_cos(who)
+            ask_id = asks_mod.resolve_own_open(c, None if cos else who, ask_id)
+            if not cos:
+                cur = asks_mod.get(c, ask_id)
+                if cur is None or cur.get("from_handle") != who:
+                    raise HTTPException(status_code=403, detail="only the coordinator or the agent that filed the card can acknowledge it")
+            else:
+                asks_mod.touch_cos_checked(c)
+            allowed = ("answered",) if b.get("answered_only") else asks_mod.ACKABLE
+            rec, prev = asks_mod.ack(c, ask_id, b, by=who, allowed=allowed)
         except asks_mod.AskError as e:
             _ask_err(e)
         _desk_audit({"at": rec["cos_ack"]["at"], "ask_id": ask_id, "action": "cos-ack", "by": who,

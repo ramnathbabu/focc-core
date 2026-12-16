@@ -91,7 +91,7 @@ def test_unlisted_tools_are_hidden_and_listing_matches_the_grant(env, client):
     tok, _ = enroll(env, "team/reader", ["bus:read", "pub:read"])
     assert tools(client, tok) == {"bus_inbox", "presence", "pub_list", "pub_read", "agent_status"}
     tok2, _ = enroll(env, "team/filer", ["desk:read", "desk:file", "bus:write"])
-    assert tools(client, tok2) == {"desk_list", "desk_show", "desk_file", "desk_withdraw", "desk_propose_approver", "bus_send", "bus_done", "agent_status"}
+    assert tools(client, tok2) == {"desk_list", "desk_show", "desk_file", "desk_withdraw", "desk_ack", "desk_propose_approver", "bus_send", "bus_done", "agent_status"}
     tok3, _ = enroll(env, "team/all", list(__import__("focc_core.auth.store", fromlist=["x"]).AGENT_SCOPES))
     assert {"desk_review", "pub_stage", "pub_submit", "bus_send", "bus_inbox"} <= tools(client, tok3)
 

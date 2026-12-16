@@ -402,8 +402,11 @@ function badges(a){
 
 function ackLine(a){
   var k=a.cos_ack;
-  return k?'<div class="ack ok">✓ __COORD__ acted '+esc(ist(k.at))+' — '+esc(k.note)+'</div>'
-          :'<div class="ack wait">⏳ not picked up yet</div>';
+  if(!k) return '<div class="ack wait">⏳ not picked up yet</div>';
+  var h=(a.cos_ack_history||[]);
+  return '<div class="ack ok">✓ acted by '+esc(k.by||'__COORD__')+': '+esc(k.note)+' <span class="b">'+esc(ist(k.at))+'</span></div>'
+    +(h.length>1?'<details class="ackhist"><summary>Ack history ('+h.length+')</summary>'+h.slice().reverse().map(function(x){
+      return '<div class="inner">'+esc(ist(x.at))+' · '+esc(x.by||'__COORD__')+' — '+esc(x.note)+'</div>';}).join('')+'</details>':'');
 }
 function answerText(a){
   var an=a.answer||{};
@@ -412,7 +415,7 @@ function answerText(a){
 
 function stateRow(a,n,answered,dups){
   var chip=answered?'<span class="b rev">answered</span>':(a.blocking==='blocks-me'?'<span class="b blk">blocks</span>':a.blocking==='by-date'?'<span class="b date">by '+esc(a.needed_by)+'</span>':'<span class="b">not blocking</span>');
-  var st=answered?(a.cos_ack?'<span class="ack ok sm">✓ acted</span>':'<span class="ack wait sm">⏳ not picked up</span>'):('<span class="b">'+esc(a.state)+'</span>');
+  var st=answered?(a.cos_ack?'<span class="ack ok sm" title="'+esc((a.cos_ack.note||''))+'">✓ acted by '+esc(short(a.cos_ack.by||'__COORD__'))+'</span>':'<span class="ack wait sm">⏳ not picked up</span>'):('<span class="b">'+esc(a.state)+'</span>');
   return '<button class="row" data-id="'+esc(a.ask_id)+'"><span class="rn">'+(answered?'✓':'#'+n)+'</span>'
     +'<span class="rp" title="priority">P'+esc(prio(a))+'</span>'+chip+'<span class="b ven">'+esc(a.venture)+'</span>'
     +'<span class="rt">'+esc(a.title)+(answered?'':filedTag(a,dups||{}))+'</span><span class="sid" title="card id">'+esc(sid(a))+'</span>'+'<span class="b agent" title="'+esc(a.from_handle)+'">'+esc(short(a.from_handle))+'</span>'+(a.class==='admin'?'<span class="b cls">admin</span>':'')+'<span class="b" title="approver">'+esc(short(a.approver||'-'))+'</span>'+st+'</button>';

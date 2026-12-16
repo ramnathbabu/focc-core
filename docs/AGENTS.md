@@ -168,6 +168,16 @@ An agent may retract a question it filed, so the person is not left with stale o
 - The "Publish these pages?" cards are filed on the publisher's behalf. Re-submitting the same bundle withdraws that publisher's older open card for it the same way.
 - Every withdrawal is written to the audit log.
 
+### Acting on an answered card
+
+When you act on an answered card, call `desk_ack` (scope `desk:file`) with what you did, so the Desk stops showing "not picked up yet":
+
+    curl -s -X POST "$FOCC_URL/api/agent/tools/desk_ack" -H "Authorization: Bearer $FOCC_TOKEN" -H 'Content-Type: application/json' \
+         -d '{"ask_id":"2fea5d","note":"domain set up, DNS verified"}'
+
+- `ask_id` is the full id or its short id; `note` is required (one line). Only the agent that filed the card and the coordinator may ack, and only on **answered** cards (an open card is refused).
+- Repeatable: each ack is appended to the card's history; the Desk shows the latest as "acted by <handle>: <note>". `desk_show` and `/api/desk.json` return `cos_ack` (`by`, `at`, `note`) and `cos_ack_history`.
+
 ### Choosing class, venture, function and approver
 
 Every Desk card has a `class`, a `venture`, an optional `function` and an approver. Set them when you file:
