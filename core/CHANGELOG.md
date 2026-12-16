@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Desk: every card shows its short id (the last 6 characters of the ask id, small, muted, selectable) in the list and in the card view. `/api/desk.json`, `desk_list` and `desk_show` return `short_id`, and `desk_show` accepts a short id (unique suffix match; 409 if ambiguous).
+- Desk: search box at the top of `/desk`. It filters open and answered cards client-side, as you type, by short id (with or without `#`), any part of the ask id, title and sender handle, shows "N of M cards" with a clear button, and `/desk?q=2fea5d` opens the Desk pre-filtered (a single match is scrolled to and highlighted). Open cards with identical titles now show their filed time (IST) beside the title.
 - Tests: opt-in parallel runs. `FOCC_TEST_WORKERS` (1-5 or `auto`, capped at 5) makes `core/tests/run-full.sh` run pytest with `pytest-xdist` (`-n N --dist loadfile`); serial stays the default and CI does not enable it. SSE tests no longer leak `BUSD_*` environment variables between tests.
 - Docs: rolling back across a release line (0.9.x to 0.8.x) also needs `core_requires` set back, or the container refuses to start.
 
