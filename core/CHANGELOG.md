@@ -1,6 +1,8 @@
 # focc-core changelog
 
-## Unreleased
+## 0.9.4
+
+Desk approvers: who decides which card.
 
 Desk card classes, approvers and views.
 
