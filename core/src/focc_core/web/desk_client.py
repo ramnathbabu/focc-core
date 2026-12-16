@@ -80,6 +80,7 @@ class BusDesk:
                 "blocking": sum(1 for a in asks if a.get("blocking") == "blocks-me"),
                 "today": q.get("today"), "hidden_ventures": self.hidden,
                 "answered_recent": [with_short_id(a) for a in q.get("answered_recent", [])],
+                "withdrawn_recent": [with_short_id(a) for a in q.get("withdrawn_recent", [])],
                 "cos_last_checked": q.get("cos_last_checked")}
 
     def act(self, body: dict, user_handle: str) -> dict:

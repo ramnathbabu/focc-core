@@ -214,7 +214,7 @@ button.btn:disabled{opacity:.5;cursor:wait}
   var ver='__APP_VERSION__'; if(ver.indexOf('__')<0) document.getElementById('v2-footer').textContent='__ORG__ v'+ver;
 })();
 var FKEY='foccv2.desk.filters';
-var S={asks:[],answered:[],checked:null,hidden:[],cur:null,view:'card',f:{venture:'',agent:'',blocking:false,disagree:false,reversible:false,showHidden:false},loaded:{},q:''};
+var S={asks:[],answered:[],checked:null,hidden:[],cur:null,view:'card',f:{venture:'',agent:'',blocking:false,disagree:false,reversible:false,showHidden:false},loaded:{},q:'',withdrawn:[]};
 try{var sv=JSON.parse(localStorage.getItem(FKEY)||'null'); if(sv&&typeof sv==='object') for(var k in S.f) if(k in sv) S.f[k]=sv[k];}catch(e){}
 function saveF(){ try{localStorage.setItem(FKEY,JSON.stringify(S.f));}catch(e){} }
 function clearF(){ S.f={venture:'',agent:'',blocking:false,disagree:false,reversible:false,showHidden:false}; saveF(); render(); toast('Filters cleared'); }
@@ -354,6 +354,12 @@ function stateRow(a,n,answered,dups){
     +'<span class="rt">'+esc(a.title)+(answered?'':filedTag(a,dups||{}))+'</span><span class="sid" title="card id">'+esc(sid(a))+'</span>'+'<span class="b agent" title="'+esc(a.from_handle)+'">'+esc(short(a.from_handle))+'</span>'+st+'</button>';
 }
 
+function withdrawnRow(a){
+  var w=a.withdrawn||{}, sb=w.superseded_by?' \u00b7 superseded by '+esc(String(w.superseded_by).slice(-6)):'';
+  return '<div class="row" data-id="'+esc(a.ask_id)+'"><span class="rn">&minus;</span><span class="b ven">'+esc(a.venture)+'</span>'
+    +'<span class="rt">'+esc(a.title)+'</span><span class="sid" title="card id">'+esc(sid(a))+'</span>'
+    +'<span class="b">withdrawn by '+esc(w.by||a.from_handle)+(w.reason?': '+esc(w.reason):'')+sb+'</span></div>';
+}
 function renderList(){
   var list=visible(), q=S.q.trim(), dups=titleDups();
   var ans=S.answered.filter(function(a){return matchQ(a,S.q);});
@@ -361,10 +367,12 @@ function renderList(){
   h+=list.length?list.map(function(a,i){return stateRow(a,i+1,false,dups);}).join(''):'<div class="empty sm">'+(q?'No open card matches.':'Nothing waiting on you.')+'</div>';
   h+='<div class="lbl">Answered, last 7 days ('+ans.length+')</div>';
   h+=ans.length?ans.map(function(a){return stateRow(a,0,true,dups);}).join(''):'<div class="empty sm">'+(q?'No answered card matches.':'Nothing answered this week.')+'</div>';
+  var wd=S.withdrawn.filter(function(a){return matchQ(a,S.q);});
+  if(wd.length) h+='<div class="lbl">Withdrawn, last 7 days ('+wd.length+')</div>'+wd.map(withdrawnRow).join('');
   h+='<div class="hint">Viewing only. Clicking a row opens that card; nothing is changed.</div></div>';
   $('stage').innerHTML=h;
-  Array.prototype.forEach.call(document.querySelectorAll('.row'),function(b){ b.onclick=function(){ S.cur=b.getAttribute('data-id'); S.view='card'; render(); }; });
-  if(q){ var all=list.concat(ans); if(all.length===1){ var r=document.querySelector('.row'); if(r){ r.classList.add('hit'); try{ r.scrollIntoView({block:'center',behavior:'smooth'}); }catch(e){} } } }
+  Array.prototype.forEach.call(document.querySelectorAll('button.row'),function(b){ b.onclick=function(){ S.cur=b.getAttribute('data-id'); S.view='card'; render(); }; });
+  if(q){ var all=list.concat(ans); if(all.length===1){ var r=document.querySelector('button.row'); if(r){ r.classList.add('hit'); try{ r.scrollIntoView({block:'center',behavior:'smooth'}); }catch(e){} } } }
 }
 
 function renderAnswered(a){
@@ -477,7 +485,7 @@ function load(){
   return fetch('/api/desk.json',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){
     if(j.error){ retryLater(typeof j.error==='string'?j.error:'error'); return; }
     RETRY.n=0;
-    S.asks=j.asks||[]; S.answered=j.answered_recent||[]; S.checked=j.cos_last_checked||null; if(j.hidden_ventures) S.hidden=j.hidden_ventures;
+    S.asks=j.asks||[]; S.answered=j.answered_recent||[]; S.withdrawn=j.withdrawn_recent||[]; S.checked=j.cos_last_checked||null; if(j.hidden_ventures) S.hidden=j.hidden_ventures;
     S.loaded={}; S.asks.forEach(function(a){S.loaded[a.ask_id]=1;}); $('nudge').classList.remove('show'); render();
   }).catch(function(){ retryLater('network'); });
 }
