@@ -31,6 +31,10 @@ def test_identical_open_titles_show_their_filed_time():
     assert SRC.count("filedTag(") >= 3  # definition + list row + card title
 
 
+def test_withdrawn_cards_are_listed_in_history():
+    assert "withdrawn_recent" in SRC and "withdrawn by " in SRC and "superseded by " in SRC
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_match_rules_in_node():
     fns = "\n".join(re.search(rf"function {n}\(.*?\n}}", SRC, re.S).group(0) for n in ("normQ", "matchQ"))

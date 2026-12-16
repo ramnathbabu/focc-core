@@ -56,3 +56,26 @@ def test_desk_show_ambiguous_and_missing():
 def test_desk_page_shows_the_short_id():
     page = (__import__("pathlib").Path(desk_client.__file__).parent / "static" / "desk.html").read_text()
     assert page.count('class="sid"') >= 4 and "a.short_id||" in page and "user-select:text" in page
+
+
+def test_desk_withdraw_tool_sends_the_publisher_call_and_needs_a_reason():
+    calls = []
+    c = SimpleNamespace(bus=SimpleNamespace(call=lambda *a, **k: calls.append((a, k)) or {"state": "withdrawn"}),
+                        principal=SimpleNamespace(handle="t/a"))
+    with pytest.raises(agent_api.ToolError) as e:
+        agent_api.t_desk_withdraw(c, {"ask_id": "2fea5d", "reason": "  "})
+    assert e.value.status == 422 and not calls
+    agent_api.t_desk_withdraw(c, {"ask_id": "#2fea5d", "reason": "dup", "superseded_by": "#9b01c4"})
+    (method, path), kw = calls[0]
+    assert (method, path) == ("POST", "/ask/2fea5d/withdraw") and kw["agent"] is c.principal
+    assert kw["body"] == {"reason": "dup", "open_only": True, "superseded_by": "9b01c4"}
+    tool = agent_api.TOOLS["desk_withdraw"]
+    assert tool.scope == "desk:file" and set(tool.schema["required"]) == {"ask_id", "reason"}
+    assert "supersedes" in agent_api.TOOLS["desk_file"].schema["properties"]
+
+
+def test_desk_file_passes_supersedes_through():
+    calls = []
+    c = SimpleNamespace(bus=SimpleNamespace(call=lambda *a, **k: calls.append(k) or {}), principal=None)
+    agent_api.t_desk_file(c, {"title": "T", "supersedes": "2fea5d"})
+    assert calls[0]["body"] == {"title": "T", "supersedes": "2fea5d"}
