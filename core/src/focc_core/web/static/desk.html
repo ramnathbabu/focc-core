@@ -45,9 +45,9 @@ a{color:var(--blue)}
 #q::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
 #qclear{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:36px;height:36px;border:0;background:none;color:var(--text-dim);font-size:20px;line-height:1;cursor:pointer;display:none}
 #qclear.show{display:block}
-#scopes{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0}
-#scopes button{font:inherit;font-size:13px;padding:6px 12px;min-height:36px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--text);cursor:pointer}
-#scopes button.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+#scopes,#states{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0}
+#scopes button,#states button{font:inherit;font-size:13px;padding:6px 12px;min-height:36px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--text);cursor:pointer}
+#scopes button.on,#states button.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
 .b.cls{color:var(--accent);border-color:var(--accent)}
 .reass{margin-top:10px;font-size:13px}.reass select,.reass input{font:inherit;font-size:14px;padding:6px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text)}
 .hist{font-size:12.5px;color:var(--text-dim);margin:4px 0}
@@ -204,6 +204,7 @@ button.btn:disabled{opacity:.5;cursor:wait}
   <div id="head"><div class="hrow"><h1 id="h1">Decision Desk</h1><button class="btn sm" id="allbtn" aria-pressed="false">All questions</button><button class="btn sm" id="pushbtn" style="display:none">Enable alerts</button></div>
     <div class="why" id="whyline"></div><div class="checked" id="checked"></div></div>
   <div id="scopes" role="group" aria-label="Which cards to show"></div>
+  <div id="states" role="group" aria-label="Which card states to show"></div>
   <div id="search" role="search"><div class="sbox"><input type="search" id="q" placeholder="Search id, title or sender" aria-label="Search cards" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button type="button" id="qclear" aria-label="Clear search" title="Clear search">&times;</button></div><span id="qcount" aria-live="polite"></span></div>
   <div id="presence" aria-label="Where you are"><div class="prow">
     <span class="pg"><span class="pl">Place</span><span id="placebtns"></span></span>
@@ -222,10 +223,14 @@ button.btn:disabled{opacity:.5;cursor:wait}
 })();
 var FKEY='foccv2.desk.filters';
 var SKEY='foccv2.desk.scope';
+var STKEY='foccv2.desk.state';
+var STATES=[['open','Open'],['answered','Answered'],['withdrawn','Withdrawn'],['all','All']];
 var SCOPES=[['me','For me'],['team','All team cards'],['admin','Admin cards'],['all','All']];
-var S={scope:'me',people:[],asks:[],answered:[],checked:null,hidden:[],cur:null,view:'card',f:{venture:'',agent:'',blocking:false,disagree:false,reversible:false,showHidden:false},loaded:{},q:'',withdrawn:[]};
+var S={scope:'me',people:[],asks:[],answered:[],checked:null,hidden:[],cur:null,view:'card',f:{venture:'',agent:'',blocking:false,disagree:false,reversible:false,showHidden:false},loaded:{},q:'',withdrawn:[],state:'open'};
 try{var sv=JSON.parse(localStorage.getItem(FKEY)||'null'); if(sv&&typeof sv==='object') for(var k in S.f) if(k in sv) S.f[k]=sv[k];}catch(e){}
 try{ var sc0=localStorage.getItem(SKEY); if(sc0) S.scope=sc0; }catch(e){}
+try{ var st0=localStorage.getItem(STKEY); if(STATES.some(function(x){return x[0]===st0;})) S.state=st0; }catch(e){}
+if(S.state!=='open') S.view='list';
 function inScope(a,scope,me){
   if(scope==='all') return true;
   if(scope==='team') return a.class!=='admin';
@@ -244,6 +249,14 @@ function renderScopes(){
   }).join('');
   Array.prototype.forEach.call($('scopes').querySelectorAll('button'),function(b){ b.onclick=function(){ setScope(b.getAttribute('data-scope')); }; });
 }
+function renderStates(){
+  $('states').innerHTML=STATES.map(function(x){
+    var n=x[0]==='open'?scoped(S.asks).length:x[0]==='answered'?scoped(S.answered).length:x[0]==='withdrawn'?scoped(S.withdrawn).length:scoped(S.asks.concat(S.answered,S.withdrawn)).length;
+    return '<button type="button" data-state="'+x[0]+'" class="'+(x[0]===S.state?'on':'')+'" aria-pressed="'+(x[0]===S.state)+'">'+x[1]+' ('+n+')</button>';
+  }).join('');
+  Array.prototype.forEach.call($('states').querySelectorAll('button'),function(b){ b.onclick=function(){ setState(b.getAttribute('data-state')); }; });
+}
+function setState(v){ S.state=v; try{localStorage.setItem(STKEY,v);}catch(e){} if(v!=='open') S.view='list'; S.cur=null; render(); }
 function canAnswer(a){ return ME.role==='admin' || a.approver===ME.handle; }
 function canReassign(a){ return a.class!=='admin' && (ME.role==='admin' || a.approver===ME.handle); }
 function histHtml(a){
@@ -310,13 +323,13 @@ function matchQ(a,q){
   q=normQ(q); if(!q) return true;
   return [sid(a),a.ask_id,a.title,a.from_handle].some(function(v){ return String(v==null?'':v).toLowerCase().indexOf(q)>=0; });
 }
-function qMatches(){ return scoped(S.asks.concat(S.answered)).filter(function(a){return matchQ(a,S.q);}); }
+function qMatches(){ return scoped(S.asks.concat(S.answered,S.withdrawn)).filter(function(a){return matchQ(a,S.q);}); }
 function titleDups(){ var n={}; S.asks.forEach(function(a){ n[a.title]=(n[a.title]||0)+1; }); return n; }
 function filedTag(a,dups){ return dups[a.title]>1?' <span class="ft" title="filed">filed '+esc(ist(a.created_at))+'</span>':''; }
 function renderSearch(){
   var q=$('q'); if(q.value!==S.q) q.value=S.q;
   $('qclear').classList.toggle('show',!!S.q);
-  $('qcount').textContent=S.q?(qMatches().length+' of '+scoped(S.asks.concat(S.answered)).length+' cards'):'';
+  $('qcount').textContent=S.q?(qMatches().length+' of '+scoped(S.asks.concat(S.answered,S.withdrawn)).length+' cards'):'';
 }
 function setQ(v,fromUrl){
   S.q=String(v||'');
@@ -406,24 +419,30 @@ function stateRow(a,n,answered,dups){
 }
 
 function withdrawnRow(a){
-  var w=a.withdrawn||{}, sb=w.superseded_by?' \u00b7 superseded by '+esc(String(w.superseded_by).slice(-6)):'';
-  return '<div class="row" data-id="'+esc(a.ask_id)+'"><span class="rn">&minus;</span><span class="b ven">'+esc(a.venture)+'</span>'
+  var w=a.withdrawn||{}, sb=w.superseded_by?' \u00b7 superseded by <a href="?q='+encodeURIComponent(String(w.superseded_by).slice(-6))+'">'+esc(String(w.superseded_by).slice(-6))+'</a>':'';
+  return '<div class="row wd" data-id="'+esc(a.ask_id)+'" style="opacity:.7"><span class="rn">&minus;</span><span class="b">withdrawn</span><span class="b ven">'+esc(a.venture)+'</span>'
     +'<span class="rt">'+esc(a.title)+'</span><span class="sid" title="card id">'+esc(sid(a))+'</span>'
-    +'<span class="b">withdrawn by '+esc(w.by||a.from_handle)+(w.reason?': '+esc(w.reason):'')+sb+'</span></div>';
+    +'<span class="b">by '+esc(w.by||a.from_handle)+(w.reason?': '+esc(w.reason):'')+sb+'</span>'+(a.class==='admin'?'<span class="b cls">admin</span>':'')+'</div>';
 }
 function renderList(){
-  var list=visible(), q=S.q.trim(), dups=titleDups();
+  var list=visible(), q=S.q.trim(), dups=titleDups(), stt=S.state;
+  var showOpen=q||stt==='open'||stt==='all', showAns=q||stt==='answered'||stt==='all', showWd=q||stt==='withdrawn'||stt==='all';
   var ans=scoped(S.answered).filter(function(a){return matchQ(a,S.q);});
-  var h='<div class="lst"><div class="lbl">Waiting on you ('+list.length+')</div>';
-  h+=list.length?list.map(function(a,i){return stateRow(a,i+1,false,dups);}).join(''):'<div class="empty sm">'+(q?'No open card matches.':'Nothing waiting on you.')+'</div>';
-  h+='<div class="lbl">Answered, last 7 days ('+ans.length+')</div>';
-  h+=ans.length?ans.map(function(a){return stateRow(a,0,true,dups);}).join(''):'<div class="empty sm">'+(q?'No answered card matches.':'Nothing answered this week.')+'</div>';
+  var h='<div class="lst">';
+  if(showOpen){
+    h+='<div class="lbl">Waiting on you ('+list.length+')</div>';
+    h+=list.length?list.map(function(a,i){return stateRow(a,i+1,false,dups);}).join(''):'<div class="empty sm">'+(q?'No open card matches.':'Nothing waiting on you.')+'</div>';
+  }
+  if(showAns){
+    h+='<div class="lbl">Answered, last 7 days ('+ans.length+')</div>';
+    h+=ans.length?ans.map(function(a){return stateRow(a,0,true,dups);}).join(''):'<div class="empty sm">'+(q?'No answered card matches.':'Nothing answered this week.')+'</div>';
+  }
   var wd=scoped(S.withdrawn).filter(function(a){return matchQ(a,S.q);});
-  if(wd.length) h+='<div class="lbl">Withdrawn, last 7 days ('+wd.length+')</div>'+wd.map(withdrawnRow).join('');
+  if(showWd) h+='<div class="lbl">Withdrawn ('+wd.length+')</div>'+(wd.length?wd.map(withdrawnRow).join(''):'<div class="empty sm">'+(q?'No withdrawn card matches.':'No withdrawn cards.')+'</div>');
   h+='<div class="hint">Viewing only. Clicking a row opens that card; nothing is changed.</div></div>';
   $('stage').innerHTML=h;
   Array.prototype.forEach.call(document.querySelectorAll('button.row'),function(b){ b.onclick=function(){ S.cur=b.getAttribute('data-id'); S.view='card'; render(); }; });
-  if(q){ var all=list.concat(ans); if(all.length===1){ var r=document.querySelector('button.row'); if(r){ r.classList.add('hit'); try{ r.scrollIntoView({block:'center',behavior:'smooth'}); }catch(e){} } } }
+  if(q){ var all=list.concat(ans,wd); if(all.length===1){ var r=document.querySelector('button.row'); if(r){ r.classList.add('hit'); try{ r.scrollIntoView({block:'center',behavior:'smooth'}); }catch(e){} } } }
 }
 
 function renderAnswered(a){
@@ -437,7 +456,7 @@ function renderAnswered(a){
 }
 
 function render(){
-  renderScopes(); renderFilters(); renderChecked(); renderSearch();
+  renderScopes(); renderStates(); renderFilters(); renderChecked(); renderSearch();
   var list=visible(), blk=list.filter(function(a){return a.blocking==='blocks-me';}).length;
   var isAns=S.view==='card' && scoped(S.answered).some(function(a){return a.ask_id===S.cur;}) && !list.some(function(a){return a.ask_id===S.cur;});
   var idx=-1; list.forEach(function(a,i){ if(a.ask_id===S.cur) idx=i; });
@@ -539,10 +558,10 @@ function retryLater(why){
   } else { $('stage').innerHTML='<div class="empty">Desk unavailable: '+esc(why)+'. <a href="#" onclick="RETRY.n=0;load();return false;">try again</a></div>'; }
 }
 function load(){
-  return fetch('/api/desk.json',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){
+  return fetch('/api/desk.json?include_withdrawn=1',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){
     if(j.error){ retryLater(typeof j.error==='string'?j.error:'error'); return; }
     RETRY.n=0;
-    S.asks=j.asks||[]; S.answered=j.answered_recent||[]; S.withdrawn=j.withdrawn_recent||[]; S.checked=j.cos_last_checked||null; if(j.hidden_ventures) S.hidden=j.hidden_ventures; S.people=j.people||[];
+    S.asks=(j.asks||[]).filter(function(a){return a.state!=='withdrawn';}); S.answered=j.answered_recent||[]; S.withdrawn=(j.asks||[]).filter(function(a){return a.state==='withdrawn';}); S.checked=j.cos_last_checked||null; if(j.hidden_ventures) S.hidden=j.hidden_ventures; S.people=j.people||[];
     S.loaded={}; S.asks.forEach(function(a){S.loaded[a.ask_id]=1;}); $('nudge').classList.remove('show'); render();
   }).catch(function(){ retryLater('network'); });
 }
@@ -554,8 +573,8 @@ document.addEventListener('keydown',function(e){
   if(e.key==='ArrowLeft') step(-1); else if(e.key==='ArrowRight') step(1);
 });
 setInterval(function(){
-  fetch('/api/desk.json',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){
-    if(!j.asks) return; var n=j.asks.filter(function(a){return !S.loaded[a.ask_id];}).length;
+  fetch('/api/desk.json?include_withdrawn=1',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){
+    if(!j.asks) return; var n=j.asks.filter(function(a){return a.state!=='withdrawn' && !S.loaded[a.ask_id];}).length;
     var el=$('nudge'); if(n){ $('nudge-n').textContent=n+' new —'; el.classList.add('show'); } else el.classList.remove('show');
   }).catch(function(){});
 },60000);

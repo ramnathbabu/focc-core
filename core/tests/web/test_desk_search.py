@@ -32,7 +32,8 @@ def test_identical_open_titles_show_their_filed_time():
 
 
 def test_withdrawn_cards_are_listed_in_history():
-    assert "withdrawn_recent" in SRC and "withdrawn by " in SRC and "superseded by " in SRC
+    assert "withdrawn_recent" not in SRC and "last 7 days)" not in SRC.split("function withdrawnRow")[1].split("function renderAnswered")[0].replace("Answered, last 7 days", "")
+    assert ">withdrawn</span>" in SRC and "superseded by " in SRC and "?q='+encodeURIComponent(" in SRC
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
