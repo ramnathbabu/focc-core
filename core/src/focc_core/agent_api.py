@@ -171,11 +171,19 @@ def t_bus_traffic(c: Ctx, a: dict):
 
 def _brief(x: dict) -> dict:
     return {"short_id": str(x.get("ask_id") or "")[-6:]} | {k: x.get(k) for k in ("ask_id", "title", "venture", "from_handle", "state", "blocking", "reversible",
-                                  "needed_by", "created_at", "priority")}
+                                  "needed_by", "created_at", "priority", "class", "function", "approver")}
+
+
+def _desk_queue(c: Ctx) -> dict:
+    """The Desk queue as this agent may see it: admin cards only if the agent filed them."""
+    from focc_core.bus import asks
+    q = c.bus.call("GET", "/desk/queue", desk=True)
+    return {**q, **{k: asks.filter_visible(q.get(k, []), agent=c.principal.handle)
+                    for k in ("asks", "answered_recent", "withdrawn_recent")}}
 
 
 def t_desk_list(c: Ctx, a: dict):
-    q = c.bus.call("GET", "/desk/queue", desk=True)
+    q = _desk_queue(c)
     out = {"open": [_brief(x) for x in q.get("asks", [])],
            "answered_recent": [_brief(x) | {"answer": x.get("answer")} for x in q.get("answered_recent", [])],
            "withdrawn_recent": [_brief(x) | {"withdrawn": x.get("withdrawn")} for x in q.get("withdrawn_recent", [])]}
@@ -186,7 +194,7 @@ def t_desk_list(c: Ctx, a: dict):
 
 
 def t_desk_show(c: Ctx, a: dict):
-    q = c.bus.call("GET", "/desk/queue", desk=True)
+    q = _desk_queue(c)
     every = list(q.get("asks", [])) + list(q.get("answered_recent", [])) + list(q.get("withdrawn_recent", []))
     want = str(a["ask_id"]).strip().lstrip("#")
     hits = [x for x in every if x.get("ask_id") == want]
@@ -200,7 +208,7 @@ def t_desk_show(c: Ctx, a: dict):
 
 
 ASK_KEYS = ("title", "venture", "problem", "problem_eist", "options", "recommended", "recommended_why", "blocking",
-            "needed_by", "reversible", "default_if_unanswered", "links")
+            "needed_by", "reversible", "default_if_unanswered", "links", "class", "function", "recommended_approver")
 
 
 def t_desk_file(c: Ctx, a: dict):
@@ -208,6 +216,16 @@ def t_desk_file(c: Ctx, a: dict):
     if a.get("supersedes"):
         body["supersedes"] = a["supersedes"]
     return c.bus.call("POST", "/ask", agent=c.principal, body=body)
+
+
+def t_desk_propose_approver(c: Ctx, a: dict):
+    """Adds a note to the card. It never changes the approver: a person does that on the Desk."""
+    reason = str(a.get("reason") or "").strip()
+    if not reason:
+        raise ToolError(422, "reason is required")
+    ref = str(a["ask_id"]).strip().lstrip("#")
+    return c.bus.call("POST", f"/ask/{urllib.parse.quote(ref, safe='')}/propose-approver", agent=c.principal,
+                      body={"approver": str(a.get("approver") or "").strip(), "reason": reason})
 
 
 def t_desk_withdraw(c: Ctx, a: dict):
@@ -332,6 +350,9 @@ ASK_PROPS = {
     "blocking": _s("blocks-me | not-blocking | by-date"), "needed_by": _s("YYYY-MM-DD when blocking is by-date"),
     "reversible": _b("is the decision reversible"), "default_if_unanswered": _o("optional default"),
     "links": _a("optional links"),
+    "class": _s("admin | team (default team). admin = production, spend, credentials, deletions: only admins see it"),
+    "function": _s("optional common function key (website, ops, marketing, finance...); it picks the approver"),
+    "recommended_approver": _s("optional user handle you think should approve; used if that user can answer"),
     "supersedes": _s("optional: id of your own OPEN card this one replaces; it is withdrawn automatically")}
 
 TOOLS: dict[str, Tool] = {t.name: t for t in [
@@ -362,6 +383,10 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
          "Withdraw one of your own OPEN Desk questions (only its filer may). Say why; name the newer card if one replaces it.",
          {"ask_id": _s("ask id, or its short id: the last 6 characters"), "reason": _s("why it is withdrawn"),
           "superseded_by": _s("optional: id of the newer card")}, ("ask_id", "reason"), t_desk_withdraw),
+    Tool("desk_propose_approver", "desk:file", "agent",
+         "Suggest a different approver for a Desk card. This only adds a note; a person makes the change.",
+         {"ask_id": _s("ask id, or its short id: the last 6 characters"), "approver": _s("the user handle you propose"),
+          "reason": _s("why")}, ("ask_id", "approver", "reason"), t_desk_propose_approver),
     Tool("desk_review", "desk:review", "agent", "Review a Desk question (coordinator second opinion). The bus only accepts this from the coordinator handle.",
          {"ask_id": _s("ask id"), "verdict": _s("agree | caveat | disagree | cant-verify"), "note": _s("note"),
           "prefers": _s("option key"), "priority": _i("priority"), "why_here": _s("why it is on the Desk now")},
