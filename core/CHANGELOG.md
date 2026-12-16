@@ -1,5 +1,15 @@
 # focc-core changelog
 
+## Unreleased
+
+Desk card classes, approvers and views.
+
+- Desk: every card has a `class`, `admin` (production, spend, credentials, deletions) or `team` (default). Admin cards are visible only to admin users (Desk list, card, `/api/desk.json`) and, through `desk_list` and `desk_show`, only to the agent that filed them. `desk_file` takes `class`.
+- Desk: every card has an `approver`. `desk_file` takes `recommended_approver` and `function`; without a usable recommendation the approver comes from the new `[desk.owners]` (venture to handle) and `[desk.functions]` (function to handle) tables, function first, then venture, then the first admin. Admin cards always get an admin. Optional `[desk.informed]` lists handles (e.g. owners without a Desk seat) shown on the card as "informed: ..."; they never approve. Only the approver or an admin can answer a card.
+- Desk: reassign. The approver or an admin can move a team card to another active user with a required reason (`POST /api/desk/reassign`, Desk "Reassign" control). Each change is audit-logged and shown in the card history. New agent tool `desk_propose_approver` only adds a note.
+- Desk: views "For me" (default), "All team cards", and for admins "Admin cards" and "All", remembered per browser and combined with the search box and filters. Each card shows its approver and, for admin cards, its class.
+- Migration: on first start, existing cards become `class=team` with the first admin as approver. New config tables `[desk.owners]` and `[desk.functions]` (see the example instance); `docs/AGENTS.md` explains how agents choose class, venture, function and approver.
+
 ## 0.9.3
 
 Desk usability and card hygiene.

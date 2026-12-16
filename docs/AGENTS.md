@@ -168,6 +168,24 @@ An agent may retract a question it filed, so the person is not left with stale o
 - The "Publish these pages?" cards are filed on the publisher's behalf. Re-submitting the same bundle withdraws that publisher's older open card for it the same way.
 - Every withdrawal is written to the audit log.
 
+### Choosing class, venture, function and approver
+
+Every Desk card has a `class`, a `venture`, an optional `function` and an approver. Set them when you file:
+
+- `class`: `admin` for anything an instance admin must decide: production changes, spend, credentials, deletions. Everything else is `team` (the default). Admin cards are shown only to admin users; you still see (and can follow up on) the admin cards you filed yourself. Other agents and non-admin people never see them. When unsure, pick `admin` for anything irreversible or outward-facing.
+- `venture`: the product or venture the decision belongs to (required, as before).
+- `function`: optional common-function key such as `website`, `ops`, `marketing` or `finance`, when the decision belongs to a function rather than a product.
+- `recommended_approver`: optional user handle of the person you think should decide. It is used only if that user is active and can answer (for an admin card, only if an admin); otherwise the card falls back to the instance mapping, with a warning in the response.
+
+If you pass no `recommended_approver`, the approver is resolved in this order: your recommendation, then the instance's `[desk.functions]` entry for `function`, then its `[desk.owners]` entry for `venture`, then the first admin. Admin cards always get an admin. People listed under `[desk.informed]` for the card's function or venture (an owner who has no Desk seat, say) are shown on the card as "informed: ..."; they are never approvers. The response of `desk_file` carries the resolved `class` and `approver`.
+
+Only the approver (or any admin) can answer a card. A person reassigns a team card on the Desk, with a reason; every reassignment is audit-logged and shown in the card's history. If you believe another person should decide, call `desk_propose_approver` (scope `desk:file`; `ask_id`, `approver`, `reason`). It only adds a note to the card; it never changes the approver.
+
+    curl -s -X POST "$FOCC_URL/api/agent/tools/desk_file" -H "Authorization: Bearer $FOCC_TOKEN" -H 'Content-Type: application/json' \
+         -d '{"title":"Rotate the deploy key?","venture":"<tenant>","class":"admin","problem":"...","problem_eist":"...","options":[...],"recommended":"A","recommended_why":"...","blocking":"not-blocking","reversible":false}'
+    curl -s -X POST "$FOCC_URL/api/agent/tools/desk_propose_approver" -H "Authorization: Bearer $FOCC_TOKEN" -H 'Content-Type: application/json' \
+         -d '{"ask_id":"2fea5d","approver":"bob","reason":"bob owns the website"}'
+
 If the bot's custom-connector UI accepts a URL and a bearer, point it at `$FOCC_URL/mcp` with `Authorization: Bearer $FOCC_TOKEN` instead and it gets the same tools through MCP.
 
 ### Routine instructions (paste into the bot's routine)
