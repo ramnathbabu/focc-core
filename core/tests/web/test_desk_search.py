@@ -16,7 +16,7 @@ def test_markup_and_script_are_present():
     assert "' of '+" in SRC and "' cards'" in SRC
     assert "URLSearchParams(location.search).get('q')" in SRC
     assert "scrollIntoView" in SRC and "classList.add('hit')" in SRC
-    assert "function matchQ(" in SRC and "S.answered.filter(function(a){return matchQ" in SRC
+    assert "function matchQ(" in SRC and "scoped(S.answered).filter(function(a){return matchQ" in SRC
 
 
 def test_search_uses_theme_variables_and_is_phone_friendly():
