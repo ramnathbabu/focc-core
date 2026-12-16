@@ -278,7 +278,7 @@ def test_ack_cos_only_and_state_unchanged(desk):
     aid = desk.ask().json()["ask_id"]
     assert desk.c.post(f"/ask/{aid}/ack", headers=hdr(COS), json={"note": "x"}).status_code == 409  # still open
     desk.act({"ask_id": aid, "action": "answer", "option": "A"})
-    assert desk.c.post(f"/ask/{aid}/ack", headers=hdr(A), json={"note": "x"}).status_code == 403
+    assert desk.c.post(f"/ask/{aid}/ack", headers=hdr(B), json={"note": "x"}).status_code == 403
     assert desk.c.post(f"/ask/{aid}/ack", headers=hdr(COS), json={}).status_code == 422
     r = desk.c.post(f"/ask/{aid}/ack", headers=hdr(COS), json={"note": "domain set up"})
     assert r.status_code == 200 and r.json()["state"] == "answered" and r.json()["cos_ack"]["note"] == "domain set up"
@@ -413,3 +413,39 @@ def test_failed_filing_withdraws_nothing(desk):
     assert desk.ask({**GOOD, "supersedes": mine}).status_code == 409                 # no longer open
     states = {x["ask_id"]: x["state"] for x in desk.c.get("/asks", headers=hdr(COS)).json()["asks"]}
     assert states[theirs] == "open" and list(states.values()).count("open") == 1 and len(states) == 2
+
+
+# ---- desk_ack: the filer and the coordinator both record what they did
+def test_filer_and_coordinator_ack_with_history_and_short_id(desk):
+    aid = desk.ask().json()["ask_id"]
+    body = {"note": "x", "answered_only": True}
+    assert desk.c.post(f"/ask/{aid}/ack", headers=hdr(A), json=body).status_code == 409   # open card refused
+    desk.act({"ask_id": aid, "action": "answer", "option": "A"})
+    assert desk.c.post(f"/ask/{aid}/ack", headers=hdr(B), json=body).status_code == 403   # another agent
+    assert desk.c.post(f"/ask/{aid}/ack", headers=hdr(A), json={"answered_only": True}).status_code == 422
+    r = desk.c.post(f"/ask/{aid[-6:]}/ack", headers=hdr(A), json={"note": "filed ticket", "answered_only": True})
+    assert r.status_code == 200 and r.json()["cos_ack"]["by"] == A and r.json()["state"] == "answered"
+    r = desk.c.post(f"/ask/{aid[-6:]}/ack", headers=hdr(COS), json={"note": "deployed", "answered_only": True})
+    rec = r.json()
+    assert rec["cos_ack"]["by"] == COS and rec["cos_ack"]["note"] == "deployed" and rec["cos_ack"]["at"]
+    assert [(h["by"], h["note"]) for h in rec["cos_ack_history"]] == [(A, "filed ticket"), (COS, "deployed")]
+    q = _q(desk)["answered_recent"][0]
+    assert q["cos_ack"]["by"] == COS and len(q["cos_ack_history"]) == 2
+
+
+def test_desk_ack_tool_and_page_markup():
+    from types import SimpleNamespace
+    from pathlib import Path
+    from focc_core import agent_api
+    calls = []
+    c = SimpleNamespace(bus=SimpleNamespace(call=lambda *a, **k: calls.append((a, k)) or {}), principal=SimpleNamespace(handle=A))
+    with pytest.raises(agent_api.ToolError):
+        agent_api.t_desk_ack(c, {"ask_id": "abc123", "note": " "})
+    agent_api.t_desk_ack(c, {"ask_id": "#abc123", "note": "done"})
+    (m, path), kw = calls[0]
+    assert (m, path) == ("POST", "/ask/abc123/ack") and kw["body"] == {"note": "done", "answered_only": True}
+    t = agent_api.TOOLS["desk_ack"]
+    assert t.scope == "desk:file" and set(t.schema["required"]) == {"ask_id", "note"}
+    import focc_core.web as w
+    page = (Path(w.__file__).parent / "static" / "desk.html").read_text()
+    assert "acted by " in page and "not picked up yet" in page and "cos_ack_history" in page

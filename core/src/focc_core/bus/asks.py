@@ -329,8 +329,8 @@ def create(conn, handle: str, body: dict, trusted: bool = False, supersedes: str
     return get(conn, aid), warns
 
 
-def resolve_own_open(conn, handle: str, ref: str) -> str:
-    """A full ask id, or its short id (a unique suffix among the caller's own cards), to the full id."""
+def resolve_own_open(conn, handle: str | None, ref: str) -> str:
+    """A full ask id, or its short id (a unique suffix among the caller's own cards; all cards when handle is None), to the full id."""
     ref = str(ref or "").strip().lstrip("#")
     if not ref:
         raise AskError(422, ["ask_id: required"])
@@ -411,16 +411,19 @@ def review(conn, ask_id: str, b: dict) -> dict:
 ACKABLE = ("answered", "deferred", "dropped", "more-info")
 
 
-def ack(conn, ask_id: str, b: dict) -> tuple[dict, dict | None]:
-    """The coordinator acknowledges the approver's input was picked up. Does not change state; overwrites. Returns (rec, previous)."""
+def ack(conn, ask_id: str, b: dict, by: str | None = None, allowed: tuple = ACKABLE) -> tuple[dict, dict | None]:
+    """Someone acted on the approver's input (the coordinator or the filing agent). Does not change state; the latest ack is
+    shown, every ack is kept in cos_ack_history. Returns (rec, previous)."""
     rec = _need(conn, ask_id)
-    if rec["state"] not in ACKABLE:
-        raise AskError(409, [f"ask is {rec['state']}; only answered, deferred, dropped or more-info asks can be acknowledged"])
+    if rec["state"] not in allowed:
+        raise AskError(409, [f"ask is {rec['state']}; only {', '.join(allowed)} asks can be acknowledged"])
     note = b.get("note") if isinstance(b, dict) else None
     if not isinstance(note, str) or not note.strip():
         raise AskError(422, ["note: required (what did you do with the answer?)"])
     prev = rec.get("cos_ack")
-    rec["cos_ack"] = {"at": now_iso(), "note": note.strip()[:1000]}
+    entry = {"at": now_iso(), "by": by, "note": note.strip()[:1000]}
+    rec["cos_ack"] = entry
+    rec["cos_ack_history"] = list(rec.get("cos_ack_history") or ([prev] if prev else [])) + [entry]
     _save(conn, rec)
     return rec, prev
 

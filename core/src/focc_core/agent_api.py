@@ -245,6 +245,16 @@ def t_desk_withdraw(c: Ctx, a: dict):
     return c.bus.call("POST", f"/ask/{urllib.parse.quote(ref, safe='')}/withdraw", agent=c.principal, body=body)
 
 
+def t_desk_ack(c: Ctx, a: dict):
+    """Say what you did with an answered card. The filer or the coordinator may; the bus enforces both and the state."""
+    note = str(a.get("note") or "").strip()
+    if not note:
+        raise ToolError(422, "note is required (one line: what was done)")
+    ref = str(a["ask_id"]).strip().lstrip("#")
+    return c.bus.call("POST", f"/ask/{urllib.parse.quote(ref, safe='')}/ack", agent=c.principal,
+                      body={"note": note, "answered_only": True})
+
+
 def t_desk_review(c: Ctx, a: dict):
     body = {k: v for k, v in a.items() if k != "ask_id"}
     return c.bus.call("POST", f"/ask/{urllib.parse.quote(a['ask_id'], safe='')}/review", agent=c.principal, body=body)
@@ -389,6 +399,10 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
          "Withdraw one of your own OPEN Desk questions (only its filer may). Say why; name the newer card if one replaces it.",
          {"ask_id": _s("ask id, or its short id: the last 6 characters"), "reason": _s("why it is withdrawn"),
           "superseded_by": _s("optional: id of the newer card")}, ("ask_id", "reason"), t_desk_withdraw),
+    Tool("desk_ack", "desk:file", "agent",
+         "Record what you did with an ANSWERED Desk card (the filer or the coordinator may). Repeatable; the Desk shows the latest.",
+         {"ask_id": _s("ask id, or its short id: the last 6 characters"), "note": _s("one line: what was done")},
+         ("ask_id", "note"), t_desk_ack),
     Tool("desk_propose_approver", "desk:file", "agent",
          "Suggest a different approver for a Desk card. This only adds a note; a person makes the change.",
          {"ask_id": _s("ask id, or its short id: the last 6 characters"), "approver": _s("the user handle you propose"),
