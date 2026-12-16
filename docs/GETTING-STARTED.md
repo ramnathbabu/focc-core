@@ -56,7 +56,7 @@ To follow this guide without any editing, skip this section and use `example` an
 The first build takes a few minutes. `compose.local.yaml` publishes the desk on `127.0.0.1:8600` only (change the host port with `FOCC_LOCAL_PORT`, and then use that port in `FOCC_URLS_BASE_URL` and in every URL below); the bus is never published. The `FOCC_*` variables are read each time you run `docker compose up`, so keep them exported in the terminal you use for it. Check that both services are healthy (the desk starts after the bus, allow it half a minute):
 
     docker compose ps                                # both "(healthy)"
-    curl -s http://127.0.0.1:8600/healthz            # {"ok":true,"version":"0.9.4"}
+    curl -s http://127.0.0.1:8600/healthz            # {"ok":true,"version":"0.9.5"}
 
 On every start the container runs `focc-core init` and `focc-core migrate`. `init` creates what is missing and **never overwrites**: the data directory, the desk and admin secrets, the Web Push (VAPID) key pair and the user database. They live in the named Docker volume `focc-data`, mounted at `/data` (`/data/secrets`, mode 700). Nothing secret is in the image or the repository.
 

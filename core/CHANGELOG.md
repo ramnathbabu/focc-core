@@ -1,6 +1,8 @@
 # focc-core changelog
 
-## Unreleased
+## 0.9.5
+
+Answered cards show who acted on them.
 
 - Desk: new agent tool `desk_ack(ask_id, note)` (scope `desk:file`). The agent that filed a card, or the coordinator, records what was done with an ANSWERED card; repeatable, every ack is kept in `cos_ack_history` and the latest (`cos_ack` with `by`, `at`, `note`) shows on the Desk as "acted by <handle>: <note>" instead of "not picked up yet". Fixes answered cards never leaving "not picked up yet", as no agent tool could ack.
 
