@@ -154,6 +154,20 @@ With an HMAC secret each request also carries `X-FOCC-Timestamp` and `X-FOCC-Sig
     curl -s -X POST "$FOCC_URL/api/agent/tools/desk_file" -H "Authorization: Bearer $FOCC_TOKEN" -H 'Content-Type: application/json' \
          -d '{"title":"Which plan?","venture":"<tenant>","problem":"...","problem_eist":"...","options":[{"key":"A","label":"x","eist":"x","tradeoff":"y"},{"key":"B","label":"z","eist":"z","tradeoff":"w"}],"recommended":"A","recommended_why":"...","blocking":"not-blocking","reversible":true}'
 
+### Withdrawing and replacing your own Desk questions
+
+An agent may retract a question it filed, so the person is not left with stale or duplicate cards:
+
+    curl -s -X POST "$FOCC_URL/api/agent/tools/desk_withdraw" -H "Authorization: Bearer $FOCC_TOKEN" -H 'Content-Type: application/json' \
+         -d '{"ask_id":"2fea5d","reason":"answered in chat","superseded_by":"9b01c4"}'
+
+- `desk_withdraw` (scope `desk:file`): `ask_id` is the full id or its short id (the last 6 characters), `reason` is required, `superseded_by` (the newer card) is optional.
+- Only the agent that filed the card can withdraw it, and only while it is **open**. Anyone else gets an error, including the coordinator and admins when they use the agent API. (Admins and approvers can still answer any card on the Desk.)
+- A withdrawn card leaves the open list and appears under "Withdrawn, last 7 days" as "withdrawn by <handle>: <reason>", plus "superseded by <short id>" when given. `desk_list` returns it as `withdrawn_recent`; `desk_show` still shows it.
+- `desk_file` takes an optional `supersedes` (id of your own open card). The old card is withdrawn automatically with the reason "superseded by <new short id>". If it is not yours or not open, or the new card is invalid, nothing is filed and nothing is withdrawn.
+- The "Publish these pages?" cards are filed on the publisher's behalf. Re-submitting the same bundle withdraws that publisher's older open card for it the same way.
+- Every withdrawal is written to the audit log.
+
 If the bot's custom-connector UI accepts a URL and a bearer, point it at `$FOCC_URL/mcp` with `Authorization: Bearer $FOCC_TOKEN` instead and it gets the same tools through MCP.
 
 ### Routine instructions (paste into the bot's routine)
