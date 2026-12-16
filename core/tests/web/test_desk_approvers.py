@@ -408,3 +408,69 @@ def test_informed_handles_are_listed_on_the_card_and_never_approve(tmp_path):
     with pytest.raises(config.ConfigError):
         config.build({"desk": {"informed": {"ops": "dana"}}}, env={})
     assert "informed: " in SRC
+
+
+# ---- withdrawn cards are a normal state -----------------------------------------------------------------------
+def withdraw_card(env, card, days_ago=0, reason="not needed"):
+    c = db.connect(env.db)
+    try:
+        asks.withdraw(c, card["ask_id"], reason=reason, by=card["from_handle"])
+        if days_ago:
+            rec = asks.get(c, card["ask_id"])
+            rec["withdrawn"]["at"] = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - days_ago * 86400))
+            asks._save(c, rec)
+    finally:
+        c.close()
+
+
+def states(resp):
+    return {a["ask_id"]: a["state"] for a in resp.json()["asks"]}
+
+
+def test_api_withdrawn_cards_only_with_param_or_query(env):
+    live, gone = file_card(env), file_card(env)
+    withdraw_card(env, gone, days_ago=30)
+    c, _ = login(env, "olive")
+    assert states(c.get("/api/desk.json")) == {live["ask_id"]: "open"}
+    body = c.get("/api/desk.json?include_withdrawn=1").json()
+    assert {a["ask_id"]: a["state"] for a in body["asks"]} == {live["ask_id"]: "open", gone["ask_id"]: "withdrawn"}
+    assert body["count"] == 1 and "withdrawn_recent" not in body and "withdrawn" not in body
+    assert states(c.get(f"/api/desk.json?q={gone['ask_id'][-6:]}"))[gone["ask_id"]] == "withdrawn"
+
+
+def test_no_seven_day_cutoff_for_withdrawn(env):
+    old = file_card(env)
+    withdraw_card(env, old, days_ago=30, reason="stale")
+    c, _ = login(env, "olive")
+    cards = c.get("/api/desk.json?include_withdrawn=1").json()["asks"]
+    assert [a["withdrawn"]["reason"] for a in cards if a["state"] == "withdrawn"] == ["stale"]
+
+
+def test_admin_withdrawn_cards_hidden_from_non_admins(env):
+    adm = file_card(env, **{"class": "admin"})
+    withdraw_card(env, adm)
+    ann, _ = login(env, "ann")
+    olive, _ = login(env, "olive")
+    assert adm["ask_id"] not in json.dumps(ann.get(f"/api/desk.json?include_withdrawn=1&q={adm['ask_id'][-6:]}").json())
+    assert states(olive.get("/api/desk.json?include_withdrawn=1")) == {adm["ask_id"]: "withdrawn"}
+
+
+def test_desk_list_tool_withdrawn_param_and_query(env):
+    live, gone = file_card(env), file_card(env)
+    withdraw_card(env, gone, days_ago=30)
+    ctx = queue_ctx(env, "acme/agent-a")
+    assert [x["ask_id"] for x in agent_api.t_desk_list(ctx, {})["open"]] == [live["ask_id"]]
+    out = agent_api.t_desk_list(ctx, {"include_withdrawn": True})["open"]
+    assert {x["ask_id"]: x["state"] for x in out} == {live["ask_id"]: "open", gone["ask_id"]: "withdrawn"}
+    out = agent_api.t_desk_list(ctx, {"q": gone["ask_id"][-6:]})["open"]
+    assert [x["ask_id"] for x in out] == [gone["ask_id"]]
+    assert agent_api.t_desk_show(ctx, {"ask_id": gone["ask_id"][-6:]})["state"] == "withdrawn"
+
+
+def test_page_state_filter_and_withdrawn_search():
+    assert "var STATES=[['open','Open'],['answered','Answered'],['withdrawn','Withdrawn'],['all','All']]" in SRC
+    assert "foccv2.desk.state" in SRC and "localStorage.setItem(STKEY" in SRC and "S.state='open'" not in SRC
+    assert "include_withdrawn=1" in SRC
+    body = SRC.split("function renderList(){")[1].split("function renderAnswered")[0]
+    assert "showWd=q||stt==='withdrawn'||stt==='all'" in body and "showOpen=q||stt==='open'||stt==='all'" in body
+    assert "scoped(S.withdrawn).filter(function(a){return matchQ(a,S.q);})" in body
