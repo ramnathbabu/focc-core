@@ -2276,7 +2276,33 @@ async def ask_create(request: Request):
                         f"reversible: {rec['reversible']}\nagent recommends: {rec['recommended']}\n\n"
                         f"{rec['problem_eist']}\n\nReview it: POST /ask/{rec['ask_id']}/review "
                         "{verdict, note, prefers?, checks[], rulings[], priority, why_here}")
-        return {"ask_id": rec["ask_id"], "state": rec["state"], "warnings": warns}
+        return {"ask_id": rec["ask_id"], "state": rec["state"], "class": rec["class"], "approver": rec["approver"],
+                "warnings": warns}
+    finally:
+        c.close()
+
+
+@app.post("/ask/{ask_id}/propose-approver")
+async def ask_propose_approver(request: Request, ask_id: str):
+    """An agent suggests who should approve a card. It only adds a note; a person reassigns."""
+    who = _ask_caller(request)
+    b = await _ask_json(request)
+    c = _conn()
+    try:
+        ref = ask_id.strip().lstrip("#")
+        rec = asks_mod.get(c, ref)
+        if rec is None:
+            hits = [r for r in asks_mod.list_asks(c) if r["ask_id"].endswith(ref)] if ref else []
+            rec = hits[0] if len(hits) == 1 else None
+        if rec is None or not (_is_cos(who) or asks_mod.visible_to(rec, agent=who)):
+            raise HTTPException(status_code=404, detail="no such ask")
+        try:
+            rec = asks_mod.propose_approver(c, rec["ask_id"], who, b.get("approver"), b.get("reason"))
+        except asks_mod.AskError as e:
+            _ask_err(e)
+        _desk_audit({"at": asks_mod.now_iso(), "ask_id": rec["ask_id"], "action": "propose-approver", "by": who,
+                     "approver": rec["notes"][-1]["approver"], "reason": rec["notes"][-1]["reason"]})
+        return {"ok": True, "ask_id": rec["ask_id"], "approver": rec["approver"], "note": rec["notes"][-1]}
     finally:
         c.close()
 
@@ -2453,6 +2479,25 @@ def _desk_audit(entry: dict) -> None:
     import json as _json
     with open(_ASKS_AUDIT, "a") as fh:
         fh.write(_json.dumps(entry, ensure_ascii=False) + "\n")
+
+
+@app.post("/desk/reassign")
+async def desk_reassign(request: Request):
+    _desk_guard(request)
+    b = await _ask_json(request)
+    c = _conn()
+    try:
+        try:
+            rec, prev = asks_mod.reassign(c, str(b.get("ask_id") or ""), b.get("to"), b.get("reason"),
+                                          str(b.get("by") or ""), bool(b.get("by_is_admin")))
+        except asks_mod.AskError as e:
+            _ask_err(e)
+        r = rec["reassignments"][-1]
+        _desk_audit({"at": r["at"], "ask_id": rec["ask_id"], "action": "reassign", "from": prev, "to": r["to"],
+                     "by": r["by"], "reason": r["reason"]})
+        return {"ok": True, "ask_id": rec["ask_id"], "approver": rec["approver"], "reassignment": r}
+    finally:
+        c.close()
 
 
 @app.post("/desk/act")

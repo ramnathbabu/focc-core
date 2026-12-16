@@ -125,7 +125,7 @@ class AgentService:
         scopes = ", ".join(agent.requested) or "(none)"
         body = {
             "title": f"New {what} {agent.handle} wants scopes: {scopes}"[:100],
-            "venture": self.s.tenants.default, "blocking": "not-blocking", "reversible": True,
+            "venture": self.s.tenants.default, "blocking": "not-blocking", "reversible": True, "class": "admin",
             "problem": f"{agent.handle} used a one-time join code and is PENDING. It can do nothing until approved. "
                        f"Requested scopes: {scopes}. Note from the agent: {agent.note or '(none)'}",
             "problem_eist": f"An agent called {agent.handle} asked to join. If you approve, it gets exactly: {scopes}. "
