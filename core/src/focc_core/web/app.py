@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 import html
 import json
-import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -155,9 +154,9 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
         if sess.user.is_viewer:
             # A viewer sees only pub pages under his scopes. Everything else (Desk, bus, settings, pages
             # outside the scope, any write except sign-out) answers 404, so nothing about it leaks.
-            ok = (method in ("GET", "HEAD") and (path in ("/api/me", "/pub", "/pub/", "/pub/index.json", "/", "/settings")
+            ok = (method in ("GET", "HEAD") and (path in ("/api/me", "/pub", "/pub/", "/pub/index.json", "/")
                                                   or (path.startswith("/pub/") and sess.user.may_view(path)))) \
-                or (method == "POST" and (path in ("/logout", "/api/me/tokens") or re.fullmatch(r"/api/me/tokens/[0-9a-f]+/revoke", path)))
+                or (method == "POST" and path == "/logout")
             if not ok:
                 return JSONResponse({"error": "not found"}, status_code=404, headers=NO_CACHE) \
                     if path.startswith("/api/") else Response("not found", status_code=404, headers=NO_CACHE)
@@ -640,9 +639,9 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
     @app.post("/api/me/tokens")
     async def me_token_issue(request: Request):
         """The signed-in person mints a personal identity token for themselves. The raw value is in this response only."""
-        u = user_of(request)
+        u = _admin(request)
         if u is None:
-            return JSONResponse({"error": "login required"}, status_code=401, headers=NO_CACHE)
+            return JSONResponse({"error": "not found"}, status_code=404, headers=NO_CACHE)
         try:
             body = await request.json()
             label, days = str(body.get("label", "")), body.get("days")
@@ -657,17 +656,17 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
 
     @app.post("/api/me/tokens/{tid}/revoke")
     def me_token_revoke(request: Request, tid: str):
-        u = user_of(request)
+        u = _admin(request)
         if u is None:
-            return JSONResponse({"error": "login required"}, status_code=401, headers=NO_CACHE)
+            return JSONResponse({"error": "not found"}, status_code=404, headers=NO_CACHE)
         n = auth.person_token_revoke(u.handle, f"self:{u.handle}", token_id=tid)
         return JSONResponse({"revoked": bool(n)}, status_code=200 if n else 404, headers=NO_CACHE)
 
     @app.get("/settings", response_class=HTMLResponse)
     def settings_page(request: Request):
-        u = user_of(request)
+        u = _admin(request)
         if u is None:
-            return HTMLResponse("login required", status_code=401, headers=NO_CACHE)
+            return HTMLResponse("not found", status_code=404, headers=NO_CACHE)
         e = html.escape
         trows = "".join(f"<tr><td>{e(t['label'])}<td>{_ts(t['created_at'])}<td>{_ts(t['expires_at'])}<td>{_ts(t['last_used_at'])}"
                         f"<td><button data-revoke='{e(t['id'])}'>Revoke</button></tr>" for t in auth.person_token_list(u.handle))

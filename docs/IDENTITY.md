@@ -10,7 +10,10 @@ A **personal token** starts with `fp_`. It proves identity and does nothing else
 - Several per person (one per laptop), each with a label. Default life 90 days, maximum 365.
 - Stored as a hash only. Issue and revoke are audit-logged.
 
-Create one: sign in, open `/settings`, "Create a personal token" (label and days). It is shown once, with a copy button; afterwards the page lists it by label, created, expires and last used, with Revoke. An admin can mint one on the host:
+Who can create one:
+
+- **Admins** can create and revoke their own on `/settings` ("Create a personal token", label and days). It is shown once, with a copy button; afterwards the page lists it by label, created, expires and last used, with Revoke. `/settings` is admin-only; everyone else gets 404.
+- **Everyone else (core, viewer)** gets a token only through the admin, who mints it on the host:
 
     focc-core person-token <handle> --label "work laptop" --days 90 --token-file ~/.config/mytool/focc.tok
     focc-core person-token-revoke <handle> --label "work laptop"

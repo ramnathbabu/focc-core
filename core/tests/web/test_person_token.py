@@ -144,8 +144,8 @@ def test_agent_tokens_answer_whoami_too_and_agent_status_is_unchanged(pe):
         assert whoami(c, tok).status_code == 401
 
 
-def test_settings_shows_the_token_once_then_lists_it_by_label_with_revoke(pe):
-    c = login(pe, "ann")
+def test_settings_shows_an_admins_token_once_then_lists_it_by_label_with_revoke(pe):
+    c = login(pe, "olive")
     csrf = {"X-CSRF-Token": c.get("/api/me").json()["csrf"]}
     page = c.get("/settings").text
     assert "Create a personal token" in page and "fp_" not in page
@@ -157,14 +157,21 @@ def test_settings_shows_the_token_once_then_lists_it_by_label_with_revoke(pe):
     after = c.get("/settings").text
     assert tok not in after and "work laptop" in after and "data-revoke" in after and "Revoke" in after
     assert c.post("/api/me/tokens", json={"label": "z", "days": 400}, headers=csrf).status_code == 422
-    tid = pe.auth.person_token_list("ann")[0]["id"]
-    other = login(pe, "vic")
-    ocsrf = {"X-CSRF-Token": other.get("/api/me").json()["csrf"]}
-    assert other.post(f"/api/me/tokens/{tid}/revoke", headers=ocsrf).status_code == 404       # not hers
+    tid = pe.auth.person_token_list("olive")[0]["id"]
     assert c.post(f"/api/me/tokens/{tid}/revoke", headers=csrf).status_code == 200
     assert whoami(c, tok).status_code == 401 and "work laptop" not in c.get("/settings").text
-    v = other.post("/api/me/tokens", json={"label": "v"}, headers=ocsrf)                       # viewers too, default 90 days
-    assert v.status_code == 200
+
+
+def test_non_admins_have_no_settings_page_and_cannot_self_issue(pe):
+    raw, info = pe.auth.person_token_issue("ann", "cli", None, "t")                # the admin CLI path still works for them
+    for h in ("ann", "vic"):
+        c = login(pe, h)
+        csrf = {"X-CSRF-Token": c.get("/api/me").json()["csrf"]}
+        assert c.get("/settings").status_code == 404
+        assert c.post("/api/me/tokens", json={"label": "x"}, headers=csrf).status_code == 404
+        assert c.post(f"/api/me/tokens/{info['id']}/revoke", headers=csrf).status_code == 404
+    assert pe.auth.person_by_token(raw) is not None
+    assert pe.auth.person_token_list("vic") == []
 
 
 def cli(cfg, *args):
