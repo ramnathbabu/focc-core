@@ -128,6 +128,32 @@ def cmd_token_revoke(s: Settings, a) -> int:
     return 0
 
 
+def cmd_person_token(s: Settings, a) -> int:
+    """Host-only: mint an identity-only (fp_) token for an active person and write it to a new private file."""
+    auth = _auth(s)
+    target = Path(a.token_file)
+    if target.exists():
+        raise AuthError(f"{target} already exists; refusing to overwrite it")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not os.access(target.parent, os.W_OK):
+        raise AuthError(f"{target.parent} is not writable")
+    token, info = auth.person_token_issue(a.handle, a.label, a.days, "cli")
+    try:
+        _write_private(target, token + "\n", overwrite=False)
+    except BaseException:
+        auth.person_token_revoke(a.handle, "cli:write-failed", token_id=info["id"])
+        raise
+    print(f"personal token {a.label!r} for {a.handle} written to {target} (mode 600); "
+          f"valid for GET /api/whoami only, expires in {a.days or 90:g} days")
+    return 0
+
+
+def cmd_person_token_revoke(s: Settings, a) -> int:
+    n = _auth(s).person_token_revoke(a.handle, "cli", label=a.label)
+    print("revoked" if n else f"{a.handle} had no live token labelled {a.label!r}")
+    return 0
+
+
 def _service(s: Settings):
     from focc_core.agents import AgentService
     return AgentService(s, _auth(s))
@@ -512,6 +538,10 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("agent-revoke"); p.add_argument("handle")
     p = sub.add_parser("agent-watch-token", help="host-only: mint an event-stream-only token for an active agent, into a new private file")
     p.add_argument("handle"); p.add_argument("--token-file", required=True, metavar="PATH")
+    p = sub.add_parser("person-token", help="host-only: mint an identity-only personal token (fp_) for an active person, into a new private file")
+    p.add_argument("handle"); p.add_argument("--label", required=True); p.add_argument("--days", type=float, default=None, help="default 90, max 365")
+    p.add_argument("--token-file", required=True, metavar="PATH")
+    p = sub.add_parser("person-token-revoke"); p.add_argument("handle"); p.add_argument("--label", required=True)
     p = sub.add_parser("agent-watch-revoke"); p.add_argument("handle")
     sub.add_parser("agent-list")
     p = sub.add_parser("agent-webhook", help="admin: push events to a cloud bot (URL/bearer stored encrypted, write-only)")
@@ -550,7 +580,7 @@ def main(argv: list[str] | None = None) -> int:
               "user-passwd": cmd_user_passwd, "token-issue-readonly": cmd_token_issue, "token-revoke": cmd_token_revoke,
               "migrate": cmd_migrate, "agent-invite": cmd_agent_invite, "agent-approve": cmd_agent_approve, "connector-list": cmd_connector_list, "connector-revoke": cmd_connector_revoke,
               "write-requests": cmd_write_requests, "write-request-resolve": cmd_write_request_resolve, "agent-provision": cmd_agent_provision,
-              "agent-scopes": cmd_agent_scopes, "agent-revoke": cmd_agent_revoke, "agent-notify": cmd_agent_notify, "agent-list": cmd_agent_list, "agent-watch-token": cmd_agent_watch_token, "agent-watch-revoke": cmd_agent_watch_revoke, "mcp-serve": cmd_mcp_serve, "agent-run": cmd_agent_run, "agent-webhook": cmd_agent_webhook, "agent-webhook-list": cmd_agent_webhook_list,
+              "agent-scopes": cmd_agent_scopes, "agent-revoke": cmd_agent_revoke, "agent-notify": cmd_agent_notify, "agent-list": cmd_agent_list, "agent-watch-token": cmd_agent_watch_token, "agent-watch-revoke": cmd_agent_watch_revoke, "person-token": cmd_person_token, "person-token-revoke": cmd_person_token_revoke, "mcp-serve": cmd_mcp_serve, "agent-run": cmd_agent_run, "agent-webhook": cmd_agent_webhook, "agent-webhook-list": cmd_agent_webhook_list,
               "agent-webhook-retry": cmd_agent_webhook_retry, "agent-webhook-run": cmd_agent_webhook_run, "push-check": cmd_push_check}[a.cmd]
         return fn(s, a)
     except (AuthError, ConfigError) as e:

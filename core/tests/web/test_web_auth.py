@@ -242,12 +242,14 @@ def test_viewer_page_list_shows_only_his_scope(pages):
 
 def test_viewer_cannot_reach_desk_bus_presence_settings_or_write(pages):
     c, _ = login(pages, "vic")
-    for url in ("/desk", "/api/desk.json", "/api/presence.json", "/settings", "/api/admin/users",
+    for url in ("/desk", "/api/desk.json", "/api/presence.json", "/api/admin/users",
                 "/api/push/vapid-public-key", "/desk-nothing"):
         assert c.get(url).status_code == 404, url
     for url in ("/api/desk/act", "/api/presence", "/api/push/subscribe", "/api/admin/users/ann/status"):
         assert c.post(url, json={}, headers=csrf(c)).status_code == 404, url
     assert pages.desk.acts == [] and pages.desk.presence == {}
+    st = c.get("/settings")                         # a viewer may mint a personal token for herself, and sees no user table
+    assert st.status_code == 200 and "Create a personal token" in st.text and "<h2>Users</h2>" not in st.text
     assert c.get("/api/me").json()["scopes"] == ["/pub/agent-a/"]
     assert c.post("/logout").status_code == 303
 
@@ -257,7 +259,8 @@ def test_core_answers_the_desk_and_sees_all_pages_but_not_settings_or_user_admin
     assert c.post("/api/desk/act", json={"ask_id": "a", "action": "answer", "option": "A"}, headers=csrf(c)).status_code == 200
     assert c.get("/api/desk.json").status_code == 200
     assert "not-for-viewer" in c.get("/pub/agent-b/other/").text and "viewer-visible" in c.get("/pub/agent-a/mine/").text
-    assert c.get("/settings").status_code == 403
+    st = c.get("/settings")
+    assert st.status_code == 200 and "<h2>Users</h2>" not in st.text and "vic" not in st.text
     assert c.get("/api/admin/users").status_code == 403
     assert c.post("/api/admin/users/vic/status", json={"status": "disabled"}, headers=csrf(c)).status_code == 403
     assert pages.auth.list_users()[-1]["status"] == "active"

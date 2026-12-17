@@ -53,6 +53,10 @@ CREATE TABLE IF NOT EXISTS agents (
 CREATE TABLE IF NOT EXISTS watch_tokens (
   handle TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, created_at REAL NOT NULL, revoked_at REAL
 );
+CREATE TABLE IF NOT EXISTS person_tokens (
+  id TEXT PRIMARY KEY, handle TEXT NOT NULL, label TEXT NOT NULL, hash TEXT NOT NULL UNIQUE,
+  created_at REAL NOT NULL, expires_at REAL NOT NULL, last_used_at REAL, revoked_at REAL
+);
 CREATE TABLE IF NOT EXISTS join_codes (
   code_hash TEXT PRIMARY KEY, handle TEXT NOT NULL, scopes TEXT NOT NULL, created_by TEXT NOT NULL,
   created_at REAL NOT NULL, expires_at REAL NOT NULL, used_at REAL
@@ -183,6 +187,9 @@ class _AuthStoreBase:
             if status != "active":
                 c.execute("UPDATE sessions SET revoked_at=? WHERE user_handle=? AND revoked_at IS NULL",
                           (self.now(), handle))
+                if c.execute("UPDATE person_tokens SET revoked_at=? WHERE handle=? AND revoked_at IS NULL",
+                             (self.now(), handle)).rowcount:
+                    self._audit(c, "person-token-revoke", handle, "all: person disabled")
             self._audit(c, "user-status", handle, status)
 
     def set_password(self, handle: str, password: str) -> None:
@@ -269,6 +276,70 @@ class _AuthStoreBase:
                           (self.now(), name)).rowcount
             self._audit(c, "token-revoke", name)
             return n
+
+
+PERSON_TOKEN_DEFAULT_DAYS, PERSON_TOKEN_MAX_DAYS = 90, 365
+LABEL_RE = re.compile(r"^[^\x00-\x1f<>]{1,60}$")
+
+
+class PersonTokenMixin:
+    """fp_ tokens: prove WHO a person is to a command-line tool (GET /api/whoami) and nothing else."""
+
+    def person_token_issue(self, handle: str, label: str, days: float | None, by: str) -> tuple[str, dict]:
+        """Mint a token for one ACTIVE person; the raw value is returned once, only its sha256 is stored."""
+        label = (label or "").strip()
+        if not LABEL_RE.match(label):
+            raise AuthError("label must be 1-60 printable characters")
+        days = PERSON_TOKEN_DEFAULT_DAYS if days is None else days
+        if not 0 < days <= PERSON_TOKEN_MAX_DAYS:
+            raise AuthError(f"days must be between 1 and {PERSON_TOKEN_MAX_DAYS}")
+        now = self.now()
+        with self._c() as c:
+            c.execute("BEGIN IMMEDIATE")
+            u = c.execute("SELECT status FROM users WHERE handle=?", (handle,)).fetchone()
+            if u is None or u["status"] != "active":
+                raise AuthError(f"{handle} is not an active person")
+            if c.execute("SELECT 1 FROM person_tokens WHERE handle=? AND label=? AND revoked_at IS NULL AND expires_at>?",
+                         (handle, label, now)).fetchone():
+                raise AuthError(f"{handle} already has a live token labelled {label!r}; revoke it or pick another label")
+            raw, tid = "fp_" + secrets.token_urlsafe(32), secrets.token_hex(4)
+            exp = now + days * 86400
+            c.execute("INSERT INTO person_tokens(id,handle,label,hash,created_at,expires_at) VALUES (?,?,?,?,?,?)",
+                      (tid, handle, label, _h(raw), now, exp))
+            self._audit(c, "person-token-issue", handle, f"{by}: {label} ({tid}) until {int(exp)}")
+        return raw, {"id": tid, "label": label, "created_at": now, "expires_at": exp}
+
+    def person_token_list(self, handle: str) -> list[dict]:
+        with self._c() as c:
+            return [dict(r) for r in c.execute(
+                "SELECT id,label,created_at,expires_at,last_used_at FROM person_tokens "
+                "WHERE handle=? AND revoked_at IS NULL AND expires_at>? ORDER BY created_at", (handle, self.now()))]
+
+    def person_token_revoke(self, handle: str, by: str, *, label: str | None = None, token_id: str | None = None) -> int:
+        if (label is None) == (token_id is None):
+            raise AuthError("give a label or a token id")
+        col, val = ("label", label) if label is not None else ("id", token_id)
+        with self._c() as c:
+            n = c.execute(f"UPDATE person_tokens SET revoked_at=? WHERE handle=? AND {col}=? AND revoked_at IS NULL",
+                          (self.now(), handle, val)).rowcount
+            if n:
+                self._audit(c, "person-token-revoke", handle, f"{by}: {val}")
+        return n
+
+    def person_by_token(self, raw: str | None) -> tuple[User, dict] | None:
+        """A live fp_ token -> (its ACTIVE person, token facts), else None (unknown, revoked, expired, person disabled)."""
+        if not raw or not raw.startswith("fp_"):
+            return None
+        now = self.now()
+        with self._c() as c:
+            r = c.execute("SELECT t.id,t.label,t.expires_at,u.handle,u.display_name,u.role,u.scopes FROM person_tokens t "
+                          "JOIN users u ON u.handle=t.handle WHERE t.hash=? AND t.revoked_at IS NULL AND t.expires_at>? "
+                          "AND u.status='active'", (_h(raw), now)).fetchone()
+            if r is None:
+                return None
+            c.execute("UPDATE person_tokens SET last_used_at=? WHERE id=?", (now, r["id"]))
+        return (User(r["handle"], r["display_name"], r["role"], tuple(json.loads(r["scopes"]))),
+                {"id": r["id"], "label": r["label"], "expires_at": r["expires_at"]})
 
 
 class AgentMixin:
@@ -442,5 +513,5 @@ class AgentMixin:
         return self._agent(r) if r else None
 
 
-class AuthStore(AgentMixin, _AuthStoreBase):
+class AuthStore(PersonTokenMixin, AgentMixin, _AuthStoreBase):
     pass

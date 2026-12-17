@@ -71,7 +71,7 @@ check "viewer: desk is 404" test "$(curl -s -b "$VJAR" -o /dev/null -w '%{http_c
 check "viewer: desk api is 404" test "$(curl -s -b "$VJAR" -o /dev/null -w '%{http_code}' "$D/api/desk.json")" = 404
 check "viewer: page list is allowed" test "$(curl -s -b "$VJAR" -o /dev/null -w '%{http_code}' "$D/pub/")" = 200
 check "viewer: page outside scope is 404" test "$(curl -s -b "$VJAR" -o /dev/null -w '%{http_code}' "$D/pub/other/x/")" = 404
-check "viewer: settings is 404" test "$(curl -s -b "$VJAR" -o /dev/null -w '%{http_code}' "$D/settings")" = 404
+check "viewer: settings shows only her own tokens (no user table)" test "$(curl -s -b "$VJAR" "$D/settings" | grep -c "<h2>Users</h2>")" = 0
 check "admin: settings is 200" test "$(curl -s -b "$JAR" -o /dev/null -w '%{http_code}' "$D/settings")" = 200
 rm -f "$VJAR"
 
