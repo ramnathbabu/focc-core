@@ -149,6 +149,28 @@ def t_bus_done(c: Ctx, a: dict):
                       body={"handle": c.principal.handle, "id": a["id"], "reply": a.get("reply")})
 
 
+def t_bus_mark_done(c: Ctx, a: dict):
+    ids, before = a.get("ids") or None, a.get("before") or None
+    if not ids and not before:
+        raise ToolError(422, "give ids or before")
+    if before:
+        from datetime import datetime
+        try:
+            datetime.fromisoformat(before)
+        except ValueError:
+            raise ToolError(422, "before must be an ISO timestamp")
+    if c.principal.via == "oauth":                       # connectors have no bus token: own inbox directly
+        from focc_core.bus import mailbox
+        conn = _own_conn(c)
+        try:
+            got = mailbox.mark_done_many(conn, c.principal.handle, ids=ids, before=before, sender=a.get("sender") or None)
+        finally:
+            conn.close()
+        return {"marked": len(got), "ids": got}
+    return c.bus.call("POST", "/mark_done", agent=c.principal, body={
+        "handle": c.principal.handle, "ids": ids, "before": before, "sender": a.get("sender") or None})
+
+
 def t_presence(c: Ctx, a: dict):
     if c.principal.via == "oauth":
         from focc_core.bus import presence
@@ -380,6 +402,11 @@ TOOLS: dict[str, Tool] = {t.name: t for t in [
           "in_reply_to": _s("message id"), "kind": _s("ask | fyi | broadcast")}, ("to",), t_bus_send),
     Tool("bus_done", "bus:write", "agent", "Mark one of your inbox messages done, optionally with a reply.",
          {"id": _s("message id"), "reply": _s("optional reply text")}, ("id",), t_bus_done),
+    Tool("bus_mark_done", "bus:read", "agent",
+         "Mark messages in YOUR OWN inbox done (read-only agents can clear their unread count). Sends nothing. Needs ids or before; "
+         "sender narrows. Oldest first, at most 500 per call; returns marked and ids.",
+         {"ids": _a("message ids in your inbox"), "before": _s("ISO timestamp: every message created before it"),
+          "sender": _s("only from this handle")}, (), t_bus_mark_done),
     Tool("presence", "bus:read", "agent", "Who is at screen or away (advises whether to ping or batch questions).", {}, (), t_presence),
     Tool("bus_sessions", "bus:observe", "agent",
          "Read-only: every agent handle with groups, enabled, last_seen, unread count and messages sent in 24 h. No message content.",

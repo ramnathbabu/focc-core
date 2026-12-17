@@ -144,3 +144,37 @@ def test_sent_receipts_shows_state_and_reply(conn):
     assert by["beads/build"]["state"] == "done" and by["beads/build"]["replied_at"]
     assert mailbox.sent_receipts(conn, "beads/review") == [] or all(
         m["id"] != mid for m in mailbox.sent_receipts(conn, "beads/review"))
+
+
+def test_mark_done_many_own_receipts_only_with_filters_and_cap(conn):
+    import pytest
+    from datetime import timedelta
+    _seed(conn)
+    words = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot"]
+    ids = [mailbox.send(conn, frm="beads/build" if i % 2 else "focc/ops", to=["beads/review", "focc/ops" if i % 2 else "beads/build"],
+                        cc=[], subject=words[i], body=words[i] * 3, now=T0 + timedelta(minutes=i)) for i in range(6)]
+    st = lambda h, i: conn.execute("SELECT state FROM receipts WHERE msg_id=? AND handle=?", (i, h)).fetchone()[0]
+    assert mailbox.mark_done_many(conn, "beads/review", ids=[ids[0], ids[1]]) == [ids[0], ids[1]]
+    assert st("beads/review", ids[0]) == "done" and st("beads/build", ids[0]) == "unread"   # other inbox untouched
+    assert mailbox.mark_done_many(conn, "beads/review", ids=[ids[0]]) == []                 # already done
+    assert mailbox.mark_done_many(conn, "beads/build", ids=[ids[1]]) == []                  # not a recipient of ids[1]
+    only = mailbox.mark_done_many(conn, "beads/review", before="9999-01-01", sender="beads/build")
+    assert set(only) == {ids[3], ids[5]} and st("beads/review", ids[2]) == "unread"
+    rest = (T0 + timedelta(minutes=3)).isoformat()
+    assert mailbox.mark_done_many(conn, "beads/review", before=rest) == [ids[2]]            # strictly before
+    assert mailbox.mark_done_many(conn, "beads/review", before="0001-01-01") == []
+    assert mailbox.mark_done_many(conn, "beads/review", before="9999-01-01", cap=1) == [ids[4]]
+    with pytest.raises(ValueError):
+        mailbox.mark_done_many(conn, "beads/review")
+
+
+def test_mark_done_many_cap_is_500(conn):
+    from datetime import timedelta
+    _seed(conn)
+    for i in range(503):
+        conn.execute("INSERT INTO messages (id, created, from_handle, to_handles, subject, body) VALUES (?,?,?,?,?,?)",
+                     (f"m{i:04}", (T0 + timedelta(seconds=i)).isoformat(), "focc/ops", "[]", f"s{i}", f"b{i}"))
+        conn.execute("INSERT INTO receipts (msg_id, handle, role) VALUES (?, 'beads/review', 'to')", (f"m{i:04}",))
+    conn.commit()
+    assert len(mailbox.mark_done_many(conn, "beads/review", before="9999-01-01")) == 500
+    assert len(mailbox.mark_done_many(conn, "beads/review", before="9999-01-01")) == 3
