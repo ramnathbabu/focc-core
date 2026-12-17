@@ -89,10 +89,10 @@ check "enrol returns a pending agent token" test "${ATOK:0:3}" = fa_
 check "join code is single use" test "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$D/mcp" -H "Authorization: Bearer $CODE" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')" = 401
 check "pending agent sees only agent_status" test "$(mcp "$ATOK" tools/list | names)" = agent_status
 "${DC[@]}" exec -T desk focc-core agent-approve smoke/reader >/dev/null 2>&1
-check "approved read-only agent sees its tools only" test "$(mcp "$ATOK" tools/list | names)" = "agent_status bus_inbox presence"
+check "approved read-only agent sees its tools only" test "$(mcp "$ATOK" tools/list | names)" = "agent_status bus_inbox bus_mark_done presence"
 check "bus_inbox over HTTP MCP reaches the real bus" bash -c "$(declare -f mcp); D=$D; mcp $ATOK tools/call '{\"name\":\"bus_inbox\",\"arguments\":{\"view\":\"count\"}}' | grep -q '\\\\\"total\\\\\"'"
 check "bus_send refused without bus:write" bash -c "$(declare -f mcp); D=$D; mcp $ATOK tools/call '{\"name\":\"bus_send\",\"arguments\":{\"to\":[\"a/b\"]}}' | grep -q '\"isError\":true'"
-check "REST lists the same tools as MCP" test "$(curl -s "$D/api/agent/tools" -H "Authorization: Bearer $ATOK" | python3 -c 'import sys,json;print(" ".join(sorted(t["name"] for t in json.load(sys.stdin)["tools"])))')" = "agent_status bus_inbox presence"
+check "REST lists the same tools as MCP" test "$(curl -s "$D/api/agent/tools" -H "Authorization: Bearer $ATOK" | python3 -c 'import sys,json;print(" ".join(sorted(t["name"] for t in json.load(sys.stdin)["tools"])))')" = "agent_status bus_inbox bus_mark_done presence"
 check "REST refuses an ungranted tool (403)" test "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$D/api/agent/tools/bus_send" -H "Authorization: Bearer $ATOK" -H 'Content-Type: application/json' -d '{"to":["a/b"]}')" = 403
 check "SSE event stream opens for the agent (200)" test "$(curl -s -o /dev/null -w '%{http_code}' "$D/api/agent/events?once=1" -H "Authorization: Bearer $ATOK")" = 200
 check "webhook list works" "${DC[@]}" exec -T desk focc-core agent-webhook-list
