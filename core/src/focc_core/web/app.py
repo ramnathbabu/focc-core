@@ -9,6 +9,7 @@ import asyncio
 import html
 import json
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -135,7 +136,7 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
         path, method = request.url.path, request.method
         request.state.session = None
         request.state.token = None
-        if path in PUBLIC_PATHS or path == "/mcp" or path.startswith(("/api/agent/", "/.well-known/")):
+        if path in PUBLIC_PATHS or path in ("/mcp", "/api/whoami") or path.startswith(("/api/agent/", "/.well-known/")):
             return await call_next(request)          # agent endpoints authenticate with their own bearer token
         bearer = request.headers.get("authorization", "")
         if bearer.lower().startswith("bearer "):
@@ -434,6 +435,24 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
         p = _agent_principal(request)
         return agent_api.Ctx(s, bus, service, p) if p else None
 
+    @app.get("/api/whoami")
+    def whoami(request: Request):
+        """Who is this token? Accepts a personal (fp_) token or an agent token, and nothing else; the only route fp_ opens."""
+        raw = _bearer_raw(request)
+        hit = auth.person_by_token(raw) if raw.startswith("fp_") else None
+        if hit:
+            u, t = hit
+            return JSONResponse({"handle": u.handle, "kind": "person", "role": u.role, "token_label": t["label"],
+                                 "expires_at": datetime.fromtimestamp(t["expires_at"], timezone.utc).isoformat(timespec="seconds")},
+                                headers=NO_CACHE)
+        ag = auth.agent_by_token(raw)
+        if ag is None:
+            return JSONResponse({"error": "invalid, revoked or expired token"}, status_code=401, headers=NO_CACHE)
+        if ag.status != "active":
+            return JSONResponse({"error": "agent is not approved yet"}, status_code=403, headers=NO_CACHE)
+        return JSONResponse({"handle": ag.handle, "kind": "agent", "role": None, "token_label": None, "expires_at": None},
+                            headers=NO_CACHE)
+
     @app.get("/api/agent/tools")
     def agent_tools(request: Request):
         ctx = _agent_ctx(request)
@@ -614,17 +633,71 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
             return HTMLResponse("admin only", status_code=403, headers=NO_CACHE)
         return HTMLResponse(admin_bus.render(admin_bus.collect(auth, bus), s.org.name), headers=NO_CACHE)
 
+    def _ts(t) -> str:
+        return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if t else "never"
+
+    @app.post("/api/me/tokens")
+    async def me_token_issue(request: Request):
+        """The signed-in person mints a personal identity token for themselves. The raw value is in this response only."""
+        u = _admin(request)
+        if u is None:
+            return JSONResponse({"error": "not found"}, status_code=404, headers=NO_CACHE)
+        try:
+            body = await request.json()
+            label, days = str(body.get("label", "")), body.get("days")
+            days = None if days in (None, "") else float(days)
+            raw, info = auth.person_token_issue(u.handle, label, days, f"self:{u.handle}")
+        except (ValueError, AttributeError, TypeError):
+            return JSONResponse({"error": "body must be JSON {label, days}"}, status_code=400, headers=NO_CACHE)
+        except AuthError as e:
+            return JSONResponse({"error": str(e)}, status_code=422, headers=NO_CACHE)
+        return JSONResponse({"token": raw, "id": info["id"], "label": info["label"], "expires_at": _ts(info["expires_at"])},
+                            headers=NO_CACHE)
+
+    @app.post("/api/me/tokens/{tid}/revoke")
+    def me_token_revoke(request: Request, tid: str):
+        u = _admin(request)
+        if u is None:
+            return JSONResponse({"error": "not found"}, status_code=404, headers=NO_CACHE)
+        n = auth.person_token_revoke(u.handle, f"self:{u.handle}", token_id=tid)
+        return JSONResponse({"revoked": bool(n)}, status_code=200 if n else 404, headers=NO_CACHE)
+
     @app.get("/settings", response_class=HTMLResponse)
     def settings_page(request: Request):
-        if not _admin(request):
-            return HTMLResponse("admin only", status_code=403, headers=NO_CACHE)
-        rows = "".join(f"<tr><td>{html.escape(u['handle'])}</td><td>{html.escape(u['role'])}</td>"
-                       f"<td>{html.escape(', '.join(u['scopes']))}</td><td>{html.escape(u['status'])}</td></tr>"
-                       for u in auth.list_users())
-        return HTMLResponse(f"<!doctype html><meta charset=utf-8><title>Settings - {html.escape(s.org.name)}</title>"
-                            f"<body style='font-family:system-ui;max-width:48rem;margin:2rem auto'><p><a href=/desk>Desk</a> &middot; <a href=/admin>Bus admin</a></p>"
-                            f"<h1>Settings</h1><h2>Users</h2><table><tr><th>handle<th>role<th>pages<th>status</tr>{rows}</table>"
-                            f"<p>Add users and set passwords with the focc-core CLI.</p></body>", headers=NO_CACHE)
+        u = _admin(request)
+        if u is None:
+            return HTMLResponse("not found", status_code=404, headers=NO_CACHE)
+        e = html.escape
+        trows = "".join(f"<tr><td>{e(t['label'])}<td>{_ts(t['created_at'])}<td>{_ts(t['expires_at'])}<td>{_ts(t['last_used_at'])}"
+                        f"<td><button data-revoke='{e(t['id'])}'>Revoke</button></tr>" for t in auth.person_token_list(u.handle))
+        users = ""
+        if u.is_admin:
+            rows = "".join(f"<tr><td>{e(x['handle'])}</td><td>{e(x['role'])}</td>"
+                           f"<td>{e(', '.join(x['scopes']))}</td><td>{e(x['status'])}</td></tr>" for x in auth.list_users())
+            users = (f"<h2>Users</h2><table><tr><th>handle<th>role<th>pages<th>status</tr>{rows}</table>"
+                     "<p>Add users and set passwords with the focc-core CLI.</p>")
+        nav = "<a href=/desk>Desk</a> &middot; <a href=/admin>Bus admin</a>" if not u.is_viewer else "<a href=/pub/>Pages</a>"
+        script = """<script>
+const csrf=%s;
+async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(b||{})});return [r.ok,await r.json()]}
+document.getElementById('mk').onsubmit=async ev=>{ev.preventDefault();
+ const [ok,d]=await post('/api/me/tokens',{label:ev.target.label.value,days:ev.target.days.value});
+ const out=document.getElementById('out');
+ if(!ok){out.textContent=d.error;return}
+ out.innerHTML='<p>Copy it now; it is shown once and cannot be shown again.</p><input id=tv size=60 readonly> <button id=cp>Copy</button><p>Expires '+d.expires_at+'. <a href=/settings>Reload to list it</a>.</p>';
+ document.getElementById('tv').value=d.token;
+ document.getElementById('cp').onclick=()=>navigator.clipboard.writeText(d.token)};
+document.querySelectorAll('[data-revoke]').forEach(b=>b.onclick=async()=>{const [ok]=await post('/api/me/tokens/'+b.dataset.revoke+'/revoke');if(ok)location.reload()});
+</script>""" % json.dumps(request.state.session.csrf)
+        body = (f"<h2>Personal tokens</h2><p>A personal token proves to a command-line tool who you are. It opens "
+                f"<code>/api/whoami</code> and nothing else: it cannot read or answer anything on the Desk.</p>"
+                f"<table><tr><th>label<th>created<th>expires<th>last used<th></tr>{trows}</table>"
+                f"<form id=mk><h3>Create a personal token</h3><label>Label <input name=label required maxlength=60 placeholder='e.g. my laptop'></label> "
+                f"<label>Days <input name=days type=number min=1 max=365 value=90 style='width:5rem'></label> "
+                f"<button>Create</button></form><div id=out></div>")
+        return HTMLResponse(f"<!doctype html><meta charset=utf-8><title>Settings - {e(s.org.name)}</title>"
+                            f"<body style='font-family:system-ui;max-width:48rem;margin:2rem auto'><p>{nav}</p>"
+                            f"<h1>Settings</h1>{body}{users}{script}</body>", headers=NO_CACHE)
 
     # ---- staged-page previews for the review card (admin and core only; viewers never reach this: 404 at the gate)
     @app.get("/preview/{sid}/{rel:path}")

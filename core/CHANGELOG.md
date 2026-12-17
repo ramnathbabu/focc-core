@@ -1,5 +1,9 @@
 # focc-core changelog
 
+## Unreleased
+
+- Personal identity tokens (`fp_`): a person proves WHO they are to a command-line tool. Stored as a hash, bound to one active person of any role, labelled, 90 days by default (max 365), revocable one by one, dead when the person is disabled. Accepted by exactly one endpoint, `GET /api/whoami` (also answers agent tokens with `kind: agent`); refused everywhere else, so it cannot read or answer the Desk. Issue on `/settings` (shown once; listed by label, created, expires, last used; Revoke) or on the host with `focc-core person-token` / `person-token-revoke`. See docs/IDENTITY.md.
+
 ## 0.9.7
 
 Desk: shareable links, one-click card JSON, working Clear.

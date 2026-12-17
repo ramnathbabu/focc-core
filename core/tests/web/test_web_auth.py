@@ -257,7 +257,7 @@ def test_core_answers_the_desk_and_sees_all_pages_but_not_settings_or_user_admin
     assert c.post("/api/desk/act", json={"ask_id": "a", "action": "answer", "option": "A"}, headers=csrf(c)).status_code == 200
     assert c.get("/api/desk.json").status_code == 200
     assert "not-for-viewer" in c.get("/pub/agent-b/other/").text and "viewer-visible" in c.get("/pub/agent-a/mine/").text
-    assert c.get("/settings").status_code == 403
+    assert c.get("/settings").status_code == 404
     assert c.get("/api/admin/users").status_code == 403
     assert c.post("/api/admin/users/vic/status", json={"status": "disabled"}, headers=csrf(c)).status_code == 403
     assert pages.auth.list_users()[-1]["status"] == "active"

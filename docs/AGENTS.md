@@ -214,3 +214,5 @@ An operator agent holding the read-only scope `bus:observe` can tell whether oth
 - `bus_traffic`: newest-first message metadata: `id`, `created`, `from`, `to`, `cc`, `kind`, `subject`, `in_reply_to` and `receipts` (per recipient: role and state `unread|read|done`). Filters: `since` (ISO timestamp), `handle` (matches sender or recipient), `limit` (default 50, max 200). The body is never selected. Subjects are returned, so keep sensitive material out of subjects.
 
 Both are served by Desk-secret routes on the bus (`/desk/observe/*`, loopback or private network only); no admin route is exposed and admin authentication is unchanged.
+
+To ask who a token belongs to (an agent token or a person's `fp_` token), call `GET /api/whoami`; see [IDENTITY.md](IDENTITY.md). `agent_status` is unchanged.
