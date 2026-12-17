@@ -14,9 +14,9 @@ SRC = HTML.read_text()
 def test_markup_and_script_are_present():
     assert 'id="q"' in SRC and 'type="search"' in SRC and 'id="qclear"' in SRC and 'id="qcount"' in SRC
     assert "' of '+" in SRC and "' cards'" in SRC
-    assert "URLSearchParams(location.search).get('q')" in SRC
+    assert "applyUrl(location.search)" in SRC and "o.q=" in SRC or "['card','q'" in SRC
     assert "scrollIntoView" in SRC and "classList.add('hit')" in SRC
-    assert "function matchQ(" in SRC and "scoped(S.answered).filter(function(a){return matchQ" in SRC
+    assert "function matchQ(" in SRC and "scoped(S.answered).filter(pass)" in SRC
 
 
 def test_search_uses_theme_variables_and_is_phone_friendly():

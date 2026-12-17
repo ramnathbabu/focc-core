@@ -134,6 +134,20 @@ button.btn:disabled{opacity:.5;cursor:wait}
 #presence .pwhen{font-size:12px;color:var(--text-dim);margin-top:5px}
 #presence .pwhen.stale{color:var(--amber)}
 @media (max-width:760px){#presence button{min-height:40px}}
+#presence.collapsed{display:none}
+#presbar{margin:14px 0 4px}
+#prestoggle{width:100%;display:flex;gap:8px;align-items:center;text-align:left;font:inherit;font-size:13px;color:var(--text-dim);background:var(--card);border:1px solid var(--border);border-radius:10px;padding:8px 10px;min-height:40px;cursor:pointer}
+#prestoggle:hover{border-color:var(--accent)}
+#prestoggle .pl{font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+#prestoggle .car{margin-left:auto}
+#copybar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 0}
+#copybar button,.cardtools button,#backbtn{font:inherit;font-size:13px;color:var(--text);background:var(--card);border:1px solid var(--border);border-radius:8px;padding:5px 11px;min-height:34px;cursor:pointer}
+#copybar button:hover,.cardtools button:hover,#backbtn:hover{border-color:var(--accent)}
+#copybar button:disabled{opacity:.5;cursor:default}
+.cardtools{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 0}
+#backbar{display:none;margin:8px 0 0}
+#backbar.show{display:block}
+@media (max-width:760px){#copybar button,.cardtools button,#backbtn{min-height:40px}}
 #toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:9px 16px;border-radius:8px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:92vw;z-index:500}
 #toast.show{opacity:1}
 #toast.err{background:var(--red);color:#fff}
@@ -206,14 +220,17 @@ button.btn:disabled{opacity:.5;cursor:wait}
   <div id="scopes" role="group" aria-label="Which cards to show"></div>
   <div id="states" role="group" aria-label="Which card states to show"></div>
   <div id="search" role="search"><div class="sbox"><input type="search" id="q" placeholder="Search id, title or sender" aria-label="Search cards" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button type="button" id="qclear" aria-label="Clear search" title="Clear search">&times;</button></div><span id="qcount" aria-live="polite"></span></div>
-  <div id="presence" aria-label="Where you are"><div class="prow">
-    <span class="pg"><span class="pl">Place</span><span id="placebtns"></span></span>
-    <span class="pg"><span class="pl">Attention</span><button data-k="attention" data-v="at-screen">At screen</button><button data-k="attention" data-v="away">Away</button></span>
-  </div><div class="pwhen" id="pwhen">Loading\u2026</div><div class="pwhen" id="pwhen2"></div></div>
+  <div id="copybar"><button type="button" id="copyall"></button><button type="button" id="clearbtn" style="display:none">Clear filters</button></div>
   <div id="nudge"><span id="nudge-n"></span> <button onclick="location.reload()">refresh?</button></div>
   <div id="filters"></div>
   <div id="pager"><button class="btn" id="prev" aria-label="Previous question">← Prev</button><button class="btn" id="next" aria-label="Next question">Next →</button><span class="pn" id="pnav"></span></div>
+  <div id="backbar"><button type="button" id="backbtn">&larr; Back to the list</button></div>
   <div id="stage"><div class="empty">Loading…</div></div>
+  <div id="presbar"><button type="button" id="prestoggle" aria-expanded="false" aria-controls="presence"><span class="pl">Place</span><span id="presum">Loading\u2026</span><span class="car" aria-hidden="true">&#9656;</span></button></div>
+  <div id="presence" class="collapsed" aria-label="Where you are"><div class="prow">
+    <span class="pg"><span class="pl">Place</span><span id="placebtns"></span></span>
+    <span class="pg"><span class="pl">Attention</span><button data-k="attention" data-v="at-screen">At screen</button><button data-k="attention" data-v="away">Away</button></span>
+  </div><div class="pwhen" id="pwhen">Loading\u2026</div><div class="pwhen" id="pwhen2"></div></div>
 </div>
 <div id="toast"></div>
 <footer id="v2-footer">__ORG__</footer>
@@ -226,7 +243,7 @@ var SKEY='foccv2.desk.scope';
 var STKEY='foccv2.desk.state';
 var STATES=[['open','Open'],['answered','Answered'],['withdrawn','Withdrawn'],['all','All']];
 var SCOPES=[['me','For me'],['team','All team cards'],['admin','Admin cards'],['all','All']];
-var S={scope:'me',people:[],asks:[],answered:[],checked:null,hidden:[],cur:null,view:'card',f:{venture:'',agent:'',blocking:false,disagree:false,reversible:false,showHidden:false},loaded:{},q:'',withdrawn:[],state:'open'};
+var S={scope:'me',people:[],asks:[],answered:[],checked:null,hidden:[],cur:null,view:'card',f:{venture:'',agent:'',approver:'',blocking:false,disagree:false,reversible:false,showHidden:false},loaded:{},q:'',withdrawn:[],state:'open',one:null,urlDone:false};
 try{var sv=JSON.parse(localStorage.getItem(FKEY)||'null'); if(sv&&typeof sv==='object') for(var k in S.f) if(k in sv) S.f[k]=sv[k];}catch(e){}
 try{ var sc0=localStorage.getItem(SKEY); if(sc0) S.scope=sc0; }catch(e){}
 try{ var st0=localStorage.getItem(STKEY); if(STATES.some(function(x){return x[0]===st0;})) S.state=st0; }catch(e){}
@@ -240,7 +257,7 @@ function inScope(a,scope,me){
 function scopesFor(role){ return SCOPES.filter(function(x){ return role==='admin' || x[0]==='me' || x[0]==='team'; }); }
 function curScope(){ return scopesFor(ME.role).some(function(x){return x[0]===S.scope;})?S.scope:'me'; }
 function scoped(list){ var sc=curScope(); return list.filter(function(a){return inScope(a,sc,ME.handle);}); }
-function setScope(v){ S.scope=v; try{localStorage.setItem(SKEY,v);}catch(e){} S.cur=null; render(); }
+function setScope(v){ S.scope=v; try{localStorage.setItem(SKEY,v);}catch(e){} S.cur=null; S.one=null; render(); }
 function renderScopes(){
   var sc=curScope();
   $('scopes').innerHTML=scopesFor(ME.role).map(function(x){
@@ -256,7 +273,7 @@ function renderStates(){
   }).join('');
   Array.prototype.forEach.call($('states').querySelectorAll('button'),function(b){ b.onclick=function(){ setState(b.getAttribute('data-state')); }; });
 }
-function setState(v){ S.state=v; try{localStorage.setItem(STKEY,v);}catch(e){} if(v!=='open') S.view='list'; S.cur=null; render(); }
+function setState(v){ S.state=v; try{localStorage.setItem(STKEY,v);}catch(e){} if(v!=='open') S.view='list'; S.cur=null; S.one=null; render(); }
 function canAnswer(a){ return ME.role==='admin' || a.approver===ME.handle; }
 function canReassign(a){ return a.class!=='admin' && (ME.role==='admin' || a.approver===ME.handle); }
 function histHtml(a){
@@ -278,8 +295,103 @@ function reassign(a){
    .then(function(x){ if(!x.ok){ var d=x.j.error; err(typeof d==='string'?d:JSON.stringify(d)); return; } toast('Reassigned to '+to); load(); })
    .catch(function(){ err('Network error'); });
 }
-function saveF(){ try{localStorage.setItem(FKEY,JSON.stringify(S.f));}catch(e){} }
-function clearF(){ S.f={venture:'',agent:'',blocking:false,disagree:false,reversible:false,showHidden:false}; saveF(); render(); toast('Filters cleared'); }
+function saveF(){ try{ var o={}; for(var k in S.f) if(k!=='approver') o[k]=S.f[k]; localStorage.setItem(FKEY,JSON.stringify(o)); }catch(e){} }
+function clearF(){
+  S.f=JSON.parse(JSON.stringify(DEFAULT_F)); S.q=''; S.scope='me'; S.state=STATES[0][0]; S.one=null; S.view='card'; S.cur=null;
+  try{ localStorage.removeItem(FKEY); localStorage.removeItem(SKEY); localStorage.removeItem(STKEY); }catch(e){}
+  try{ history.replaceState(null,'','/desk'); }catch(e){}
+  render(); toast('Filters cleared');
+}
+function filtersActive(){ var f=S.f; return !!(S.q.trim()||S.scope!=='me'||S.state!=='open'||f.venture||f.agent||f.approver||f.blocking||f.disagree||f.reversible||f.showHidden); }
+
+/* ---- deep links and JSON copy: pure helpers (also run under node by the tests) ---- */
+function parseDeskUrl(search){
+  var p=new URLSearchParams(search||''), o={}, v=p.get('view'), st=p.get('state');
+  if(['me','team','admin','all'].indexOf(v)>=0) o.view=v;
+  if(['open','answered','withdrawn','all'].indexOf(st)>=0) o.state=st;
+  ['card','q','venture','approver'].forEach(function(k){ var x=p.get(k); if(x&&x.trim()) o[k]=x.trim(); });
+  return o;
+}
+function buildDeskSearch(o){
+  var p=new URLSearchParams();
+  if(o.card) p.set('card',o.card);
+  if(o.q) p.set('q',o.q);
+  if(o.view&&o.view!=='me') p.set('view',o.view);
+  if(o.state&&o.state!=='open') p.set('state',o.state);
+  if(o.venture) p.set('venture',o.venture);
+  if(o.approver) p.set('approver',o.approver);
+  var s=p.toString(); return s?'?'+s:'';
+}
+function findCardById(cards,id){
+  id=String(id||'').trim().replace(/^#/,'').toLowerCase(); if(!id) return null;
+  return cards.filter(function(a){ return String(a.ask_id).toLowerCase()===id || String(a.short_id||String(a.ask_id).slice(-6)).toLowerCase()===id; })[0]||null;
+}
+function cardLink(origin,a){ return origin+'/desk?card='+encodeURIComponent(a.short_id||String(a.ask_id).slice(-6)); }
+function cardJson(a){
+  var an=a.answer;
+  return {id:a.ask_id,short_id:a.short_id||String(a.ask_id).slice(-6),title:a.title,'class':a['class'],venture:a.venture,'function':a['function'],
+    approver:a.approver,informed:a.informed,from_handle:a.from_handle,created_at:a.created_at,state:a.state,blocking:a.blocking,
+    reversible:a.reversible,problem:a.problem,problem_eist:a.problem_eist,options:a.options,recommended:a.recommended,
+    recommended_why:a.recommended_why,links:a.links,
+    answer:an?{option:an.option,other_text:an.other_text==null?null:an.other_text,comment:an.comment,actor:an.actor,time:an.answered_at}:null,
+    cos_review:a.cos_review,cos_ack:a.cos_ack,cos_ack_history:a.cos_ack_history,withdrawn:a.withdrawn,reassign_history:a.reassignments||[]};
+}
+function fallbackCopy(text){
+  return new Promise(function(res,rej){
+    var t=document.createElement('textarea'); t.value=text; t.setAttribute('readonly',''); t.style.cssText='position:fixed;top:0;left:0;opacity:0';
+    document.body.appendChild(t); t.select(); try{ t.setSelectionRange(0,text.length); }catch(e){}
+    var ok=false; try{ ok=document.execCommand('copy'); }catch(e){}
+    document.body.removeChild(t); if(ok) res(); else rej(new Error('copy refused'));
+  });
+}
+function copyText(text){
+  if(typeof navigator!=='undefined' && navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).catch(function(){ return fallbackCopy(text); });
+  return fallbackCopy(text);
+}
+function copyDone(text,n,what){
+  return copyText(text).then(function(){ toast(what||('Copied '+n+' card'+(n===1?'':'s'))); }).catch(function(){ toast('Copy failed: your browser refused clipboard access',true); });
+}
+function allCards(){ return S.asks.concat(S.answered,S.withdrawn); }
+function fOk(a){ var f=S.f; return !(f.venture&&a.venture!==f.venture) && !(f.approver&&a.approver!==f.approver); }
+function shown(){
+  var q=S.q.trim(), t=S.state;
+  var so=!!q||t==='open'||t==='all', sa=!!q||t==='answered'||t==='all', sw=!!q||t==='withdrawn'||t==='all';
+  var pass=function(a){ return matchQ(a,S.q) && fOk(a); };
+  return {showOpen:so,showAns:sa,showWd:sw,open:so?visible():[],ans:sa?scoped(S.answered).filter(pass):[],wd:sw?scoped(S.withdrawn).filter(pass):[]};
+}
+function shownCards(){ var x=shown(); return x.open.concat(x.ans,x.wd); }
+function syncUrl(){
+  if(!ME.role) return;
+  var one=S.one&&S.view==='card'?findCardById(allCards(),S.one):null;
+  var s=buildDeskSearch({card:one?(one.short_id||String(one.ask_id).slice(-6)):(S.one&&S.view==='card'?S.one:''),q:S.q.trim(),view:curScope(),state:S.state,venture:S.f.venture,approver:S.f.approver});
+  try{ history.replaceState(null,'',location.pathname+s+location.hash); }catch(e){}
+}
+function applyUrl(search){
+  var o=parseDeskUrl(search);
+  if(o.view) S.scope=o.view;
+  if(o.state){ S.state=o.state; }
+  if(o.venture) S.f.venture=o.venture;
+  if(o.approver) S.f.approver=o.approver;
+  if(o.q){ S.q=o.q; }
+  S.view=(S.state!=='open'||S.q)?'list':'card';
+  if(o.card){ S.one=o.card; S.view='card'; }
+}
+function autoOpenSingle(){
+  if(S.one||!S.q.trim()) return;
+  var m=allCards().filter(function(a){ return matchQ(a,S.q); });
+  if(m.length===1){ S.one=m[0].short_id||String(m[0].ask_id).slice(-6); S.view='card'; }
+}
+function backToList(){
+  var one=S.one?findCardById(allCards(),S.one):null;
+  if(S.q.trim()&&one&&!scoped(allCards()).some(function(a){return a.ask_id===one.ask_id;})) S.scope=scopesFor(ME.role).some(function(x){return x[0]==='all';})?'all':'team';
+  var other=filtersActive();
+  S.one=null; S.cur=null; S.view=other?'list':'card'; render(); window.scrollTo(0,0);
+}
+function cardTools(a){
+  return '<div class="cardtools"><button type="button" data-copylink="'+esc(a.ask_id)+'" title="Copy a link to this card" aria-label="Copy link to this card">&#128279; link</button>'
+    +'<button type="button" data-copyjson="'+esc(a.ask_id)+'" title="Copy this card as JSON">Copy JSON</button></div>';
+}
+var DEFAULT_F={venture:'',agent:'',approver:'',blocking:false,disagree:false,reversible:false,showHidden:false};
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
 function $(id){return document.getElementById(id);}
 function toast(msg,err){ var t=$('toast'); t.textContent=msg; t.className='show'+(err?' err':''); clearTimeout(toast._t); toast._t=setTimeout(function(){t.className='';},3200); }
@@ -301,6 +413,7 @@ function paint(){
   var m=mine(), w=$('pwhen'); w.className='pwhen'+(m.stale?' stale':''); w.textContent=whenTxt(m,'You');
   var others=Object.keys(P.people).filter(function(h){return h!==ME.handle;}).map(function(h){var o=P.people[h]; return h+': '+o.place+' / '+o.attention+(o.stale?' (stale)':'');});
   $('pwhen2').textContent=others.join('  \u00b7  ');
+  $('presum').textContent=(m.place&&m.place!=='unknown'?m.place:'not set')+' \u00b7 '+(m.attention==='at-screen'?'at screen':m.attention&&m.attention!=='unknown'?m.attention:'attention not set')+(m.stale?' (stale)':'');
 }
 function loadPresence(){ return fetch('/api/presence.json',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){ if(!j.error){P=j; paint();} else $('pwhen').textContent='presence unavailable'; }).catch(function(){ $('pwhen').textContent='presence unavailable'; }); }
 function bindPresence(){ document.querySelectorAll('#presence button').forEach(function(b){ b.addEventListener('click',function(){
@@ -332,17 +445,16 @@ function renderSearch(){
   $('qcount').textContent=S.q?(qMatches().length+' of '+scoped(S.asks.concat(S.answered,S.withdrawn)).length+' cards'):'';
 }
 function setQ(v,fromUrl){
-  S.q=String(v||'');
+  S.q=String(v||''); S.one=null;
   if(S.q.trim() && S.view==='card' && !fromUrl) S.view='list';
-  try{ var u=new URL(location.href); if(S.q.trim()) u.searchParams.set('q',S.q.trim()); else u.searchParams.delete('q'); history.replaceState(null,'',u.pathname+u.search+u.hash); }catch(e){}
   render();
 }
 function visible(){
   return scoped(S.asks).filter(function(a){
     var f=S.f;
+    if(!fOk(a)) return false;
     if(S.q.trim()) return matchQ(a,S.q);
     if(!f.showHidden && S.hidden.indexOf(a.venture)>=0) return false;
-    if(f.venture && a.venture!==f.venture) return false;
     if(f.agent && a.from_handle!==f.agent) return false;
     if(f.blocking && a.blocking!=='blocks-me') return false;
     if(f.disagree && !(a.cos_review&&a.cos_review.verdict==='disagree')) return false;
@@ -362,16 +474,17 @@ function renderChecked(){
 }
 
 function renderFilters(){
-  var vs=[],ag=[]; S.asks.forEach(function(a){ if(vs.indexOf(a.venture)<0) vs.push(a.venture); if(ag.indexOf(a.from_handle)<0) ag.push(a.from_handle); });
-  vs.sort(); ag.sort();
+  var vs=[],ag=[],ap=[]; allCards().forEach(function(a){ if(vs.indexOf(a.venture)<0) vs.push(a.venture); if(a.approver&&ap.indexOf(a.approver)<0) ap.push(a.approver); }); S.asks.forEach(function(a){ if(ag.indexOf(a.from_handle)<0) ag.push(a.from_handle); });
+  if(S.f.venture&&vs.indexOf(S.f.venture)<0) vs.push(S.f.venture); if(S.f.approver&&ap.indexOf(S.f.approver)<0) ap.push(S.f.approver);
+  vs.sort(); ag.sort(); ap.sort();
   var f=S.f;
   function sel(id,label,vals,cur,fmt){ return '<label>'+label+' <select id="'+id+'"><option value="">all</option>'+vals.map(function(v){return '<option value="'+esc(v)+'"'+(v===cur?' selected':'')+'>'+esc(fmt?fmt(v):v)+'</option>';}).join('')+'</select></label>'; }
   function chk(id,label,on){ return '<label><input type="checkbox" id="'+id+'"'+(on?' checked':'')+'> '+label+'</label>'; }
   var hiddenN=S.asks.filter(function(a){return S.hidden.indexOf(a.venture)>=0;}).length;
-  $('filters').innerHTML=sel('f-venture','venture',vs,f.venture)+sel('f-agent','agent',ag,f.agent,short)
+  $('filters').innerHTML=sel('f-venture','venture',vs,f.venture)+sel('f-agent','agent',ag,f.agent,short)+sel('f-approver','approver',ap,f.approver)
     +chk('f-blocking','blocking only',f.blocking)+chk('f-disagree','__COORD__ disagrees',f.disagree)+chk('f-reversible','reversible only',f.reversible)
     +(hiddenN||f.showHidden?chk('f-hidden','show hidden ventures ('+hiddenN+')',f.showHidden):'');
-  [['f-venture','venture'],['f-agent','agent']].forEach(function(p){ $(p[0]).onchange=function(){S.f[p[1]]=this.value;saveF();render();}; });
+  [['f-venture','venture'],['f-agent','agent'],['f-approver','approver']].forEach(function(p){ $(p[0]).onchange=function(){S.f[p[1]]=this.value;S.one=null;saveF();render();}; });
   [['f-blocking','blocking'],['f-disagree','disagree'],['f-reversible','reversible'],['f-hidden','showHidden']].forEach(function(p){ var e=$(p[0]); if(e) e.onchange=function(){S.f[p[1]]=this.checked;saveF();render();}; });
 }
 
@@ -428,29 +541,33 @@ function withdrawnRow(a){
     +'<span class="b">by '+esc(w.by||a.from_handle)+(w.reason?': '+esc(w.reason):'')+sb+'</span>'+(a.class==='admin'?'<span class="b cls">admin</span>':'')+'</div>';
 }
 function renderList(){
-  var list=visible(), q=S.q.trim(), dups=titleDups(), stt=S.state;
-  var showOpen=q||stt==='open'||stt==='all', showAns=q||stt==='answered'||stt==='all', showWd=q||stt==='withdrawn'||stt==='all';
-  var ans=scoped(S.answered).filter(function(a){return matchQ(a,S.q);});
+  var x=shown(), list=x.open, q=S.q.trim(), dups=titleDups();
   var h='<div class="lst">';
-  if(showOpen){
+  if(x.showOpen){
     h+='<div class="lbl">Waiting on you ('+list.length+')</div>';
     h+=list.length?list.map(function(a,i){return stateRow(a,i+1,false,dups);}).join(''):'<div class="empty sm">'+(q?'No open card matches.':'Nothing waiting on you.')+'</div>';
   }
-  if(showAns){
-    h+='<div class="lbl">Answered, last 7 days ('+ans.length+')</div>';
-    h+=ans.length?ans.map(function(a){return stateRow(a,0,true,dups);}).join(''):'<div class="empty sm">'+(q?'No answered card matches.':'Nothing answered this week.')+'</div>';
+  if(x.showAns){
+    h+='<div class="lbl">Answered, last 7 days ('+x.ans.length+')</div>';
+    h+=x.ans.length?x.ans.map(function(a){return stateRow(a,0,true,dups);}).join(''):'<div class="empty sm">'+(q?'No answered card matches.':'Nothing answered this week.')+'</div>';
   }
-  var wd=scoped(S.withdrawn).filter(function(a){return matchQ(a,S.q);});
-  if(showWd) h+='<div class="lbl">Withdrawn ('+wd.length+')</div>'+(wd.length?wd.map(withdrawnRow).join(''):'<div class="empty sm">'+(q?'No withdrawn card matches.':'No withdrawn cards.')+'</div>');
+  if(x.showWd) h+='<div class="lbl">Withdrawn ('+x.wd.length+')</div>'+(x.wd.length?x.wd.map(withdrawnRow).join(''):'<div class="empty sm">'+(q?'No withdrawn card matches.':'No withdrawn cards.')+'</div>');
   h+='<div class="hint">Viewing only. Clicking a row opens that card; nothing is changed.</div></div>';
   $('stage').innerHTML=h;
   Array.prototype.forEach.call(document.querySelectorAll('button.row'),function(b){ b.onclick=function(){ S.cur=b.getAttribute('data-id'); S.view='card'; render(); }; });
-  if(q){ var all=list.concat(ans,wd); if(all.length===1){ var r=document.querySelector('button.row'); if(r){ r.classList.add('hit'); try{ r.scrollIntoView({block:'center',behavior:'smooth'}); }catch(e){} } } }
+  if(q){ var all=list.concat(x.ans,x.wd); if(all.length===1){ var r=document.querySelector('button.row'); if(r){ r.classList.add('hit'); try{ r.scrollIntoView({block:'center',behavior:'smooth'}); }catch(e){} } } }
+}
+
+function renderWithdrawnCard(a){
+  var w=a.withdrawn||{};
+  return '<div class="card" data-id="'+esc(a.ask_id)+'"><div class="badges"><span class="b">withdrawn</span><span class="b ven">'+esc(a.venture)+'</span><span class="sid">'+esc(sid(a))+'</span></div>'+cardTools(a)+'<h2 class="title">'+esc(a.title)+'</h2>'
+   +'<div class="lbl">Withdrawn by '+esc(w.by||a.from_handle)+(w.at?' · '+esc(ist(w.at)):'')+'</div><div class="why-rec">'+esc(w.reason||'No reason given.')+'</div>'
+   +'<details><summary>The original question</summary><div class="inner">'+esc(a.problem_eist)+'</div></details></div>';
 }
 
 function renderAnswered(a){
   var an=a.answer||{};
-  var h='<div class="card" data-id="'+esc(a.ask_id)+'"><div class="badges">'+badges(a).replace(/<span class="b date">[^<]*<\/span>|<span class="b blk">[^<]*<\/span>/,'')+'<span class="sid" title="card id: quote this in chat">'+esc(sid(a))+'</span></div><h2 class="title">'+esc(a.title)+'</h2>'
+  var h='<div class="card" data-id="'+esc(a.ask_id)+'"><div class="badges">'+badges(a).replace(/<span class="b date">[^<]*<\/span>|<span class="b blk">[^<]*<\/span>/,'')+'<span class="sid" title="card id: quote this in chat">'+esc(sid(a))+'</span></div>'+cardTools(a)+'<h2 class="title">'+esc(a.title)+'</h2>'
    +'<div class="lbl">Your answer · '+esc(ist(an.answered_at))+'</div><div class="eist">'+answerText(a)+'</div>'
    +(an.comment?'<div class="lbl">Your comment</div><div class="why-rec">'+esc(an.comment)+'</div>':'')
    +'<div class="lbl">__COORD__</div>'+ackLine(a)
@@ -460,11 +577,24 @@ function renderAnswered(a){
 
 function render(){
   renderScopes(); renderStates(); renderFilters(); renderChecked(); renderSearch();
-  var list=visible(), blk=list.filter(function(a){return a.blocking==='blocks-me';}).length;
-  var isAns=S.view==='card' && scoped(S.answered).some(function(a){return a.ask_id===S.cur;}) && !list.some(function(a){return a.ask_id===S.cur;});
+  var oneMode=!!S.one&&S.view==='card', one=oneMode?findCardById(allCards(),S.one):null;
+  $('backbar').className=oneMode?'show':'';
+  var nShown=shownCards().length;
+  $('copyall').textContent='Copy '+nShown+' visible as JSON'; $('copyall').disabled=!nShown;
+  $('clearbtn').style.display=filtersActive()||S.one?'':'none';
+  syncUrl();
+  if(oneMode&&!one){ $('h1').textContent='Decision Desk'; $('whyline').textContent=''; $('pager').style.display='none';
+    $('stage').innerHTML='<div class="empty">card not found or not visible to you</div>'; return; }
+  if(oneMode&&allCards().indexOf(one)>=0&&S.asks.indexOf(one)<0){
+    var isW=S.withdrawn.indexOf(one)>=0; $('pager').style.display='none'; $('whyline').textContent='';
+    $('h1').innerHTML=(isW?'Withdrawn question':'Answered question')+' <span class="sub"><span class="sid">#'+esc(sid(one))+'</span></span>';
+    $('stage').innerHTML=isW?renderWithdrawnCard(one):renderAnswered(one); return; }
+  if(oneMode) S.cur=one.ask_id;
+  var list=oneMode?[one]:visible(), blk=list.filter(function(a){return a.blocking==='blocks-me';}).length;
+  var isAns=!oneMode && S.view==='card' && scoped(S.answered).some(function(a){return a.ask_id===S.cur;}) && !list.some(function(a){return a.ask_id===S.cur;});
   var idx=-1; list.forEach(function(a,i){ if(a.ask_id===S.cur) idx=i; });
   if(!isAns && idx<0){ idx=0; S.cur=list.length?list[0].ask_id:null; }
-  var hidN=scoped(S.asks).length-list.length;
+  var hidN=oneMode?0:scoped(S.asks).length-list.length;
   $('allbtn').textContent=S.view==='list'?'Back to card':'All questions ('+list.length+(hidN>0?' of '+scoped(S.asks).length:'')+')';
   $('allbtn').setAttribute('aria-pressed',S.view==='list'?'true':'false');
   var st=$('stage');
@@ -500,7 +630,7 @@ function render(){
       +((rv.rulings||[]).length?'<div class="inner"><b>Rulings</b><ul>'+rv.rulings.map(function(c){return '<li>'+esc(c)+'</li>';}).join('')+'</ul></div>':'')+'</details>'; }
   cos+='</div>';
   var h='<div class="card'+(dis?' disagree':'')+'" data-id="'+esc(a.ask_id)+'">'
-   +'<div class="badges">'+badges(a)+'<span class="sid" title="card id: quote this in chat">'+esc(sid(a))+'</span></div><h2 class="title">'+esc(a.title)+filedTag(a,titleDups())+'</h2>'
+   +'<div class="badges">'+badges(a)+'<span class="sid" title="card id: quote this in chat">'+esc(sid(a))+'</span></div>'+cardTools(a)+'<h2 class="title">'+esc(a.title)+filedTag(a,titleDups())+'</h2>'
    +'<div class="lbl">The problem</div><div class="eist">'+esc(a.problem_eist)+'</div>'
    +'<details><summary>Technical details</summary><div class="inner">'+esc(a.problem)+'</div></details>'
    +'<div class="lbl">Options</div><div class="opts">'+a.options.map(function(o){return opt(a,o,pre);}).join('')
@@ -565,11 +695,13 @@ function load(){
     if(j.error){ retryLater(typeof j.error==='string'?j.error:'error'); return; }
     RETRY.n=0;
     S.asks=(j.asks||[]).filter(function(a){return a.state!=='withdrawn';}); S.answered=j.answered_recent||[]; S.withdrawn=(j.asks||[]).filter(function(a){return a.state==='withdrawn';}); S.checked=j.cos_last_checked||null; if(j.hidden_ventures) S.hidden=j.hidden_ventures; S.people=j.people||[];
-    S.loaded={}; S.asks.forEach(function(a){S.loaded[a.ask_id]=1;}); $('nudge').classList.remove('show'); render();
+    S.loaded={}; S.asks.forEach(function(a){S.loaded[a.ask_id]=1;}); $('nudge').classList.remove('show');
+    if(!S.urlDone){ S.urlDone=true; autoOpenSingle(); }
+    render();
   }).catch(function(){ retryLater('network'); });
 }
 $('prev').onclick=function(){step(-1);}; $('next').onclick=function(){step(1);};
-$('allbtn').onclick=function(){ S.view=S.view==='list'?'card':'list'; render(); };
+$('allbtn').onclick=function(){ S.view=S.view==='list'?'card':'list'; if(S.view==='list') S.one=null; render(); };
 document.addEventListener('keydown',function(e){
   var t=e.target, tag=t&&t.tagName; if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||(t&&t.isContentEditable)) return;
   if(e.metaKey||e.ctrlKey||e.altKey) return;
@@ -616,7 +748,17 @@ window.addEventListener('hashchange',function(){ if(location.hash.length>1){ S.c
 $('q').addEventListener('input',function(){ setQ(this.value); });
 $('q').addEventListener('keydown',function(e){ if(e.key==='Escape' && S.q){ setQ(''); } });
 $('qclear').onclick=function(){ setQ(''); $('q').focus(); };
-try{ var q0=new URLSearchParams(location.search).get('q'); if(q0){ S.q=q0; S.view='list'; } }catch(e){}
+try{ applyUrl(location.search); }catch(e){}
+$('backbtn').onclick=backToList;
+$('clearbtn').onclick=clearF;
+$('copyall').onclick=function(){ var c=shownCards(); copyDone(JSON.stringify(c.map(cardJson),null,2),c.length); };
+$('stage').addEventListener('click',function(e){
+  var t=e.target&&e.target.closest?e.target.closest('[data-copylink],[data-copyjson]'):null; if(!t) return;
+  var a=findCardById(allCards(),t.getAttribute('data-copylink')||t.getAttribute('data-copyjson')); if(!a) return;
+  if(t.hasAttribute('data-copylink')) copyDone(cardLink(location.origin,a),1,'Copied link');
+  else copyDone(JSON.stringify(cardJson(a),null,2),1);
+});
+$('prestoggle').onclick=function(){ var p=$('presence'), open=p.classList.contains('collapsed'); p.classList.toggle('collapsed',!open); $('prestoggle').setAttribute('aria-expanded',open?'true':'false'); };
 load();
 </script>
 </body>

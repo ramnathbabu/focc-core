@@ -33,7 +33,7 @@ from focc_core.pub_desk import PREVIEW_CSP, PubDesk, PubDeskError
 from focc_core.webhooks import WebhookService
 from focc_core.config import Settings
 from focc_core.web import admin_bus, pub_lib
-from focc_core.web.desk_client import BusDesk, DeskError
+from focc_core.web.desk_client import BusDesk, DeskError, export_cards
 from focc_core.web.push import PushStore
 
 STATIC = Path(__file__).parent / "static"
@@ -257,7 +257,8 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
                 "places": list(s.presence.places), "org": s.org.name, "scopes": list(u.scopes)}
 
     @app.get("/api/desk.json")
-    def desk_json(request: Request, include_withdrawn: str = "", q: str = ""):
+    def desk_json(request: Request, include_withdrawn: str = "", q: str = "", format: str = "", view: str = "",
+                  state: str = "", venture: str = "", approver: str = "", card: str = ""):
         search = q
         u = user_of(request)
         try:
@@ -270,6 +271,10 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
         q["count"] = len(q["asks"])
         q["blocking"] = sum(1 for a in q["asks"] if a.get("blocking") == "blocks-me")
         withdrawn = q.pop("withdrawn")
+        if format == "json":
+            cards = export_cards(q["asks"], q["answered_recent"], withdrawn, me=u.handle if u else "", is_admin=admin,
+                                 q=search, view=view, state=state, venture=venture, approver=approver, card=card)
+            return JSONResponse(cards, headers=NO_CACHE)
         if include_withdrawn == "1" or search.strip():
             q["asks"] = q["asks"] + withdrawn
         if u is not None and u.can_answer:
