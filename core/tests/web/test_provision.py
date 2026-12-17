@@ -54,7 +54,7 @@ def test_writes_mcp_json_with_mode_600_and_never_echoes_the_token(host):
             async with ClientSession(rd, wr) as sess:
                 await sess.initialize()
                 return {t.name for t in (await sess.list_tools()).tools}
-    assert asyncio.run(listed()) == {"bus_inbox", "presence", "pub_list", "pub_read", "agent_status"}   # the file works as written
+    assert asyncio.run(listed()) == {"bus_inbox", "bus_mark_done", "presence", "pub_list", "pub_read", "agent_status"}   # the file works as written
 
 
 def test_merges_into_an_existing_mcp_json_and_guards_the_server_name(host):

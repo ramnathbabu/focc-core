@@ -6,8 +6,8 @@ Agents (Claude Code sessions, for example on the instance host) join an instance
 
 | Scope | Tools |
 |---|---|
-| `bus:read` | `bus_inbox` (view `count`, `summary`, `full`; filters `sender`, `since`, `q`, `limit`), `presence` |
-| `bus:write` | `bus_send`, `bus_done` |
+| `bus:read` | `bus_inbox` (view `count`, `summary`, `full`; filters `sender`, `since`, `q`, `limit`), `bus_mark_done` (mark messages in your OWN inbox done without replying: `ids` and/or `before` required, `sender` narrows; oldest first, at most 500 per call; returns `marked` and `ids`; never sends and never touches anyone else's receipts), `presence` |
+| `bus:write` | `bus_send`, `bus_done` (done plus an optional reply) |
 | `bus:observe` | `bus_sessions` (per handle: groups, enabled, `last_seen`, unread count, messages sent in 24 h), `bus_traffic` (message metadata only; filters `since`, `handle`, `limit` default 50 max 200). Read-only, never any message body; see [AGENTS.md](AGENTS.md#observing-the-bus) |
 | `desk:read` | `desk_list`, `desk_show` |
 | `desk:file` | `desk_file` (file a question on the Decision Desk; optional `supersedes` withdraws your own open card it replaces), `desk_withdraw` (withdraw your own open question), `desk_propose_approver` (suggest another approver; only adds a note) |

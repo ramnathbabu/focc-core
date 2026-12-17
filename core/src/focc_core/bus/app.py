@@ -372,6 +372,13 @@ class DoneIn(BaseModel):
     reply: str | None = None
 
 
+class MarkDoneIn(BaseModel):
+    handle: str
+    ids: list[str] | None = None
+    before: str | None = None
+    sender: str | None = None
+
+
 class ToggleIn(BaseModel):
     handle: str
     enabled: bool
@@ -678,6 +685,31 @@ def done(b: DoneIn, request: Request):
     _touch_session(c, request, b.handle)
     rid = mailbox.mark_done(c, b.handle, b.id, reply=b.reply); c.close()
     return {"ok": True, "reply_id": rid}
+
+
+@app.post("/mark_done")
+def mark_done_many(b: MarkDoneIn, request: Request):
+    """Mark the caller's own inbox messages done without replying (bus:read agents). Own receipts only."""
+    c = _conn()
+    try:
+        require_caller(request, b.handle, "done", c)
+    except Exception:
+        c.close()
+        raise
+    require_enabled(c, b.handle)
+    _touch_session(c, request, b.handle)
+    try:
+        if not b.ids and not b.before:
+            raise HTTPException(status_code=422, detail="give ids or before")
+        if b.before:
+            try:
+                datetime.fromisoformat(b.before)
+            except ValueError:
+                raise HTTPException(status_code=422, detail="before must be an ISO timestamp")
+        got = mailbox.mark_done_many(c, b.handle, ids=b.ids, before=b.before, sender=b.sender)
+        return {"marked": len(got), "ids": got}
+    finally:
+        c.close()
 
 
 @app.get("/healthz")
@@ -2248,6 +2280,11 @@ def _ask_visible(who: str, rec: dict | None) -> dict:
     return rec
 
 
+def _desk_notify_on(conn, handle: str) -> bool:
+    r = conn.execute("SELECT desk_notify FROM agent_prefs WHERE handle=?", (handle,)).fetchone()
+    return r is None or bool(r[0])
+
+
 def _notify_cos_ask(conn, frm: str, subject: str, body: str) -> None:
     try:
         _ensure_desk_sender(conn)
@@ -2533,8 +2570,10 @@ async def desk_act(request: Request):
         subject = f"desk: {action} on {rec['ask_id']} \u2014 {rec['title']}"
         mid = None
         try:
-            _ensure_desk_sender(c)
-            mid = mailbox.send(c, frm=DESK_SENDER, to=[rec["from_handle"]], cc=[], subject=subject,
+            quiet = action != "more-info" and not _desk_notify_on(c, rec["from_handle"])
+            if not quiet:
+                _ensure_desk_sender(c)
+            mid = None if quiet else mailbox.send(c, frm=DESK_SENDER, to=[rec["from_handle"]], cc=[], subject=subject,
                                body="\n".join(lines), kind="ask" if action == "more-info" else "fyi")
         except Exception as e:  # noqa: BLE001
             print(f"[busd] desk deliver failed: {type(e).__name__}", flush=True)

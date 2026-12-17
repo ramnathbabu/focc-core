@@ -449,3 +449,32 @@ def test_desk_ack_tool_and_page_markup():
     import focc_core.web as w
     page = (Path(w.__file__).parent / "static" / "desk.html").read_text()
     assert "acted by " in page and "not picked up yet" in page and "cos_ack_history" in page
+
+
+def test_desk_notify_off_suppresses_answer_but_not_more_info(desk):
+    import focc_core.bus.mailbox as mb, focc_core.bus.db as dbm
+    c = dbm.connect(); c.execute("INSERT INTO agent_prefs (handle, desk_notify) VALUES (?,0)", (A,)); c.commit(); c.close()
+    aid = desk.ask().json()["ask_id"]
+    r = desk.act({"ask_id": aid, "action": "answer", "option": "B"})
+    assert r.status_code == 200 and r.json()["state"] == "answered" and r.json()["message_id"] is None
+    aid2 = desk.ask().json()["ask_id"]
+    r2 = desk.act({"ask_id": aid2, "action": "more-info", "comment": "which one?"})
+    assert r2.json()["message_id"]
+    c = dbm.connect(); subj = [m["subject"] for m in mb.get_inbox(c, A)]; c.close()
+    assert not any(s.startswith(f"desk: answer on {aid}") for s in subj)
+    assert any(s.startswith(f"desk: more-info on {aid2}") for s in subj)
+
+
+def test_desk_notify_cli_toggles_flag(tmp_path, monkeypatch):
+    from focc_core import cli, config
+    s = config.build({"paths": {"data_root": str(tmp_path)}}, env={})
+    ns = type("A", (), {"handle": "acme/agent-a", "desk": "off"})
+    assert cli.cmd_agent_notify(s, ns) == 0
+    from focc_core.bus import db
+    c = db.connect(str(s.paths.db))
+    assert c.execute("SELECT desk_notify FROM agent_prefs WHERE handle='acme/agent-a'").fetchone()[0] == 0
+    c.close()
+    ns.desk = "on"; cli.cmd_agent_notify(s, ns)
+    c = db.connect(str(s.paths.db))
+    assert c.execute("SELECT desk_notify FROM agent_prefs WHERE handle='acme/agent-a'").fetchone()[0] == 1
+    c.close()

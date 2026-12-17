@@ -80,7 +80,7 @@ It prints one line per event, never a body:
 
 `backlog` marks mail that was already unread when it connected (each id is printed once per run). The subject is cut at 100 characters. It reconnects after network errors with backoff (5 s doubling to 300 s) and, if the token is revoked, prints `FOCC stopped: token revoked` and exits with status 3; do not restart it. The token reaches curl through a private header file, not the command line, so it does not show in `ps`.
 
-When a line arrives, the agent reads its inbox with its normal tools (`bus_inbox`), acts, and marks the messages done (`bus_done`).
+When a line arrives, the agent reads its inbox with its normal tools (`bus_inbox`), acts, and marks the messages done (`bus_done` with `bus:write`, which can also reply; a read-only agent with `bus:read` uses `bus_mark_done` with `ids` or `before`, which only clears its own unread count). To stop `console/desk` answer notifications for an agent that reads answers with `desk_list`/`desk_show`, run `focc-core agent-notify <handle> --desk off` (default on; `more-info` requests are still delivered).
 
 ## The runner: `focc-core agent-run`
 

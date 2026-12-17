@@ -187,6 +187,35 @@ def mark_done(conn: sqlite3.Connection, handle: str, msg_id: str,
                 subject=re_subj, body=reply, in_reply_to=msg_id, now=now)
 
 
+MARK_DONE_CAP = 500
+
+
+def mark_done_many(conn: sqlite3.Connection, handle: str, ids: list[str] | None = None,
+                   before: str | None = None, sender: str | None = None,
+                   now: datetime | None = None, cap: int = MARK_DONE_CAP) -> list[str]:
+    """Mark the caller's OWN not-yet-done receipts done (oldest first, at most `cap`). Never sends, and only ever
+    touches receipts of `handle`: ids that belong to another inbox simply match nothing."""
+    if not ids and not before:
+        raise ValueError("give ids or before")
+    where = ["r.handle=?", "r.state != 'done'"]
+    params: list = [handle]
+    if ids:
+        where.append(f"r.msg_id IN ({','.join('?' * len(ids))})"); params += list(ids)
+    if before:
+        where.append("m.created < ?"); params.append(before)
+    if sender:
+        where.append("m.from_handle=?"); params.append(sender)
+    rows = conn.execute(
+        f"""SELECT r.msg_id FROM receipts r JOIN messages m ON m.id = r.msg_id
+             WHERE {' AND '.join(where)} ORDER BY m.created ASC LIMIT ?""", params + [int(cap)]).fetchall()
+    got = [r[0] for r in rows]
+    ts = _now(now).isoformat()
+    for mid in got:
+        conn.execute("UPDATE receipts SET state='done', done_at=? WHERE msg_id=? AND handle=?", (ts, mid, handle))
+    conn.commit()
+    return got
+
+
 def sent_receipts(conn: sqlite3.Connection, handle: str, since: str | None = None,
                   ids: list[str] | None = None, limit: int = 100) -> list[dict]:
     """Read receipts for messages SENT by `handle` (sender-only view).

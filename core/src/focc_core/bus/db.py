@@ -30,6 +30,10 @@ CREATE TABLE IF NOT EXISTS receipts (
   done_at TEXT,
   PRIMARY KEY (msg_id, handle)
 );
+CREATE TABLE IF NOT EXISTS agent_prefs (
+  handle      TEXT PRIMARY KEY,
+  desk_notify INTEGER NOT NULL DEFAULT 1
+);
 CREATE INDEX IF NOT EXISTS idx_receipts_inbox ON receipts(handle, state);
 CREATE TABLE IF NOT EXISTS perspectives (
   handle        TEXT PRIMARY KEY,

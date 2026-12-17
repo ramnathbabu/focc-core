@@ -89,7 +89,7 @@ def call(client, token, name, args=None):
 
 def test_unlisted_tools_are_hidden_and_listing_matches_the_grant(env, client):
     tok, _ = enroll(env, "team/reader", ["bus:read", "pub:read"])
-    assert tools(client, tok) == {"bus_inbox", "presence", "pub_list", "pub_read", "agent_status"}
+    assert tools(client, tok) == {"bus_inbox", "bus_mark_done", "presence", "pub_list", "pub_read", "agent_status"}
     tok2, _ = enroll(env, "team/filer", ["desk:read", "desk:file", "bus:write"])
     assert tools(client, tok2) == {"desk_list", "desk_show", "desk_file", "desk_withdraw", "desk_ack", "desk_propose_approver", "bus_send", "bus_done", "agent_status"}
     tok3, _ = enroll(env, "team/all", list(__import__("focc_core.auth.store", fromlist=["x"]).AGENT_SCOPES))
@@ -151,7 +151,7 @@ def test_pending_agent_can_do_nothing_until_approved(env, client):
 
 def test_approval_grants_exactly_the_approved_scopes(env, client):
     tok, _ = enroll(env, "team/narrow", ["bus:read", "bus:write"], approve_scopes=["bus:read"])
-    assert tools(client, tok) == {"bus_inbox", "presence", "agent_status"}
+    assert tools(client, tok) == {"bus_inbox", "bus_mark_done", "presence", "agent_status"}
     env.service.set_scopes("team/narrow", ["bus:write"], "olive")
     assert tools(client, tok) == {"bus_send", "bus_done", "agent_status"}          # takes effect on the next call
 
@@ -252,7 +252,7 @@ def test_cli_agent_lifecycle_and_stdio_mcp(env, tmp_path):
             async with ClientSession(rd, wr) as sess:
                 await sess.initialize()
                 return {t.name for t in (await sess.list_tools()).tools}
-    assert asyncio.run(listed(token)) == {"bus_inbox", "presence", "agent_status"}
+    assert asyncio.run(listed(token)) == {"bus_inbox", "bus_mark_done", "presence", "agent_status"}
     assert run("agent-scopes", "team/cli", "--set", "pub:read").returncode == 0
     assert asyncio.run(listed(token)) == {"pub_list", "pub_read", "agent_status"}
     assert run("agent-revoke", "team/cli").returncode == 0
@@ -276,3 +276,19 @@ def test_bus_observe_scope_lists_only_the_two_read_only_tools_and_leaks_no_body(
     assert call(client, tok, "bus_sessions")["result"].get("isError") is not True
     assert "body" not in json.dumps(out)
 
+
+
+def test_bus_mark_done_is_bus_read_own_inbox_and_cannot_send(env, client):
+    tok, _ = enroll(env, "team/ro", ["bus:read"])
+    assert "bus_mark_done" in tools(client, tok) and not {"bus_send", "bus_done"} & tools(client, tok)
+    out = call(client, tok, "bus_mark_done", {"ids": ["m1"], "sender": "x/y"})
+    assert out["result"].get("isError") is not True
+    m, url, headers, body = next(c for c in env.bus.calls if c[1].endswith("/mark_done"))
+    assert m == "POST" and body == {"handle": "team/ro", "ids": ["m1"], "before": None, "sender": "x/y"}
+    assert headers["X-Bus-Auth"] == f"team/ro:{tok}"
+    assert call(client, tok, "bus_mark_done", {})["result"]["isError"] is True            # needs ids or before
+    assert call(client, tok, "bus_mark_done", {"before": "yesterday"})["result"]["isError"] is True
+    assert call(client, tok, "bus_mark_done", {"ids": ["m1"], "handle": "other/x"})["result"]["isError"] is True
+    assert not any(c[1].endswith("/send") or c[1].endswith("/done") for c in env.bus.calls)
+    w, _ = enroll(env, "team/wo", ["bus:write"])
+    assert call(client, w, "bus_mark_done", {"ids": ["m1"]})["result"]["isError"] is True  # scope is bus:read

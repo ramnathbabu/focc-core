@@ -680,3 +680,19 @@ def test_register_refused_from_blocked_machine(client, tmp_path, monkeypatch):
 def test_healthz_is_public(client):
     r = client.get("/healthz")
     assert r.status_code == 200 and r.json()["ok"] is True
+
+
+def test_mark_done_endpoint_is_own_inbox_only_and_sends_nothing(client):
+    _reg(client, "focc/ro", "focc", "ro"); _reg(client, "focc/other", "focc", "other"); _reg(client, "focc/src", "focc", "src")
+    ids = [client.post("/send", json={"from": "focc/src", "to": ["focc/ro", "focc/other"], "subject": w, "body": w * 3}).json()["id"]
+           for w in ("alpha", "bravo", "charlie")]
+    assert client.post("/mark_done", json={"handle": "focc/ro"}).status_code == 422
+    assert client.post("/mark_done", json={"handle": "focc/ro", "before": "nope"}).status_code == 422
+    r = client.post("/mark_done", json={"handle": "focc/ro", "ids": ids[:2]})
+    assert r.status_code == 200 and r.json() == {"marked": 2, "ids": ids[:2]}
+    assert client.get("/inbox", params={"handle": "focc/ro", "view": "count"}).json()["total"] == 1
+    assert client.get("/inbox", params={"handle": "focc/other", "view": "count"}).json()["total"] == 3   # untouched
+    r = client.post("/mark_done", json={"handle": "focc/ro", "before": "9999-01-01", "sender": "focc/nobody"})
+    assert r.json()["marked"] == 0
+    assert client.post("/mark_done", json={"handle": "focc/ro", "before": "9999-01-01"}).json()["marked"] == 1
+    assert client.get("/inbox", params={"handle": "focc/other"}).json()["messages"] != []
