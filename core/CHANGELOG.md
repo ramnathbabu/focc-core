@@ -1,6 +1,8 @@
 # focc-core changelog
 
-## Unreleased
+## 0.9.7
+
+Desk: shareable links, one-click card JSON, working Clear.
 
 - Desk: the whole page state lives in the URL: `?card=<id>` (short or full id) opens that card, plus `?q=`, `?view=me|team|admin|all`, `?state=open|answered|withdrawn|all`, `?venture=`, `?approver=`. Filter changes update the URL without a reload, and URL params win over the remembered per-browser choices for that load. A link or search that matches exactly one card opens its detail directly, with a "Back to the list" button; several matches keep the filtered list. Each card has a "link" button that copies its `?card=` URL. New approver filter.
 - Desk: fix "Clear filters" leaving `?q=` in the URL (the filter came back). It now resets every filter and the search box, forgets the saved choices and returns to plain `/desk`.

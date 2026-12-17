@@ -1,5 +1,5 @@
 # focc-core image. One image, two roles: FOCC_ROLE=bus | desk (default: desk).
-# Build context: core/    docker build -t focc-core:0.9.6 core/
+# Build context: core/    docker build -t focc-core:0.9.7 core/
 FROM python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 AS builder
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv /opt/venv
