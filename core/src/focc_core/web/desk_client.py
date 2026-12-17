@@ -102,3 +102,50 @@ class BusDesk:
         allowed["person"] = user_handle
         allowed["set_by"] = user_handle
         return self._call("POST", "/desk/presence", allowed)
+
+
+CARD_EXPORT_KEYS = ("title", "class", "venture", "function", "approver", "informed", "from_handle", "created_at", "state",
+                    "blocking", "reversible", "problem", "problem_eist", "options", "recommended", "recommended_why",
+                    "links", "cos_review", "cos_ack", "cos_ack_history", "withdrawn")
+
+
+def export_card(a: dict) -> dict:
+    """One card with every field the Desk shows, in the same shape as the page's Copy JSON button."""
+    an = a.get("answer")
+    out = {"id": a.get("ask_id"), "short_id": a.get("short_id") or short_id(a.get("ask_id"))}
+    out.update({k: a.get(k) for k in CARD_EXPORT_KEYS})
+    out["answer"] = None if not an else {"option": an.get("option"), "other_text": an.get("other_text"),
+                                         "comment": an.get("comment"), "actor": an.get("actor"), "time": an.get("answered_at")}
+    out["reassign_history"] = a.get("reassignments") or []
+    return out
+
+
+def export_cards(asks_: list, answered: list, withdrawn: list, *, me: str, is_admin: bool, q: str = "", view: str = "",
+                 state: str = "", venture: str = "", approver: str = "", card: str = "") -> list:
+    """The cards the Desk page would list for these filters; callers pass lists already filtered for the viewer."""
+    pool = [with_short_id(a) for a in list(asks_) + list(answered) + list(withdrawn)]
+    if card.strip():
+        c = card.strip().lower()
+        return [export_card(a) for a in pool if a["ask_id"].lower() == c or a["short_id"].lower() == c]
+    view = view if view in ("me", "team", "all") or (view == "admin" and is_admin) else "me"
+    if view == "all" and not is_admin:
+        view = "me"
+    needle = q.strip().lstrip("#").lower()
+    state = state if state in ("open", "answered", "withdrawn", "all") else "open"
+    keep = {"open": asks_, "answered": answered, "withdrawn": withdrawn, "all": pool}[state]
+    ids = {a["ask_id"] for a in keep}
+    out = []
+    for a in pool:
+        if needle:
+            if not any(needle in str(a.get(k) or "").lower() for k in ("short_id", "ask_id", "title", "from_handle")):
+                continue
+        elif a["ask_id"] not in ids:
+            continue
+        if view == "team" and a.get("class") == "admin" or view == "admin" and a.get("class") != "admin":
+            continue
+        if view == "me" and a.get("approver") != me:
+            continue
+        if venture and a.get("venture") != venture or approver and a.get("approver") != approver:
+            continue
+        out.append(export_card(a))
+    return out

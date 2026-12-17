@@ -392,7 +392,7 @@ def test_views_in_node():
 def test_search_and_filters_run_inside_the_view():
     assert "function qMatches(){ return scoped(" in SRC
     assert "return scoped(S.asks).filter(function(a){" in SRC and "matchQ(a,S.q)" in SRC
-    assert "URLSearchParams(location.search).get('q')" in SRC
+    assert "applyUrl(location.search)" in SRC and "['card','q','venture','approver']" in SRC
 
 
 def test_informed_handles_are_listed_on_the_card_and_never_approve(tmp_path):
@@ -471,6 +471,6 @@ def test_page_state_filter_and_withdrawn_search():
     assert "var STATES=[['open','Open'],['answered','Answered'],['withdrawn','Withdrawn'],['all','All']]" in SRC
     assert "foccv2.desk.state" in SRC and "localStorage.setItem(STKEY" in SRC and "S.state='open'" not in SRC
     assert "include_withdrawn=1" in SRC
-    body = SRC.split("function renderList(){")[1].split("function renderAnswered")[0]
-    assert "showWd=q||stt==='withdrawn'||stt==='all'" in body and "showOpen=q||stt==='open'||stt==='all'" in body
-    assert "scoped(S.withdrawn).filter(function(a){return matchQ(a,S.q);})" in body
+    body = SRC.split("function shown(){")[1].split("function shownCards")[0]
+    assert "sw=!!q||t==='withdrawn'||t==='all'" in body and "so=!!q||t==='open'||t==='all'" in body
+    assert "scoped(S.withdrawn).filter(pass)" in body and "matchQ(a,S.q)" in body

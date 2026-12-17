@@ -1,5 +1,12 @@
 # focc-core changelog
 
+## Unreleased
+
+- Desk: the whole page state lives in the URL: `?card=<id>` (short or full id) opens that card, plus `?q=`, `?view=me|team|admin|all`, `?state=open|answered|withdrawn|all`, `?venture=`, `?approver=`. Filter changes update the URL without a reload, and URL params win over the remembered per-browser choices for that load. A link or search that matches exactly one card opens its detail directly, with a "Back to the list" button; several matches keep the filtered list. Each card has a "link" button that copies its `?card=` URL. New approver filter.
+- Desk: fix "Clear filters" leaving `?q=` in the URL (the filter came back). It now resets every filter and the search box, forgets the saved choices and returns to plain `/desk`.
+- Desk: "Copy JSON" on each card and "Copy N visible as JSON" for the current view, filter and search (clipboard API with a textarea fallback). `/api/desk.json?format=json` returns the same cards for the same filters (`q`, `view`, `state`, `venture`, `approver`, `card`); admin cards are never returned to non-admins.
+- Desk: the presence ("Place") box moved below the cards, collapsed to one line with a toggle.
+
 ## 0.9.6
 
 Read-only agents can keep their own inbox tidy.
