@@ -18,7 +18,7 @@ x-focc-env: &focc-env
 
 services:
   bus:
-    image: focc-core:${FOCC_CORE_VERSION:-0.9.5}
+    image: focc-core:${FOCC_CORE_VERSION:-0.9.6}
     build: { context: ./core }
     restart: unless-stopped
     environment:
@@ -31,7 +31,7 @@ services:
     expose: ["8530"]
 
   desk:
-    image: focc-core:${FOCC_CORE_VERSION:-0.9.5}
+    image: focc-core:${FOCC_CORE_VERSION:-0.9.6}
     build: { context: ./core }
     restart: unless-stopped
     depends_on:

@@ -1,6 +1,8 @@
 # focc-core changelog
 
-## Unreleased
+## 0.9.6
+
+Read-only agents can keep their own inbox tidy.
 
 - Bus: new agent tool `bus_mark_done(ids, before, sender)` with scope `bus:read`, so read-only agents can clear their unread count. It marks messages in the caller's own inbox done, sends nothing, never touches other agents' receipts, needs `ids` or `before`, and handles at most 500 per call (returns `marked` and `ids`). `bus_done` (`bus:write`) is unchanged. New bus endpoint `POST /mark_done`.
 - Desk: per-agent preference to stop `console/desk` answer notifications (`focc-core agent-notify <handle> --desk off|on`, default on). `more-info` requests are always delivered.
