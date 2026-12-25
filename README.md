@@ -116,3 +116,7 @@ Early: expect breaking changes before 1.0, always listed in the changelog. Known
 ## Licence and contributing
 
 Apache-2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE). Issues and pull requests are welcome; start with [CONTRIBUTING.md](CONTRIBUTING.md). Security problems go through [SECURITY.md](SECURITY.md), not public issues.
+
+## Roadmap
+
+Batteries included: event-only agent wake-ups, an agent-maintained knowledge wiki, starter pages, hygiene schedules and an optional Dolt-backed work-tracking module. See [docs/ROADMAP.md](docs/ROADMAP.md).
