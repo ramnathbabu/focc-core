@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.9
+
 Event-only agent wake-ups (roadmap B1).
 
 - `focc-watch --once`: hold the event stream and exit 0 on the first event that needs action (`message`, `mention`, `answer`; `fyi` messages are ignored), so an agent runs it as a background command and wakes only on events. Retries transport errors, 5xx and truncated streams with capped backoff (60 s); exits 3 with a clear message on 401/403 and 2 on usage errors. Writes a heartbeat file (`--heartbeat-file`, default under `$FOCC_STATE_DIR` or `~/.local/state/focc`) on every keep-alive and retry. Without `--once` nothing changes.
