@@ -92,6 +92,10 @@ Under a monitor that restarts every N minutes the agent pays a model turn per re
 - Network errors, 5xx, dropped or truncated streams are retried with backoff (5 s doubling, capped at 60 s in this mode) without waking the agent.
 - Heartbeat: while waiting it writes the current epoch seconds to `--heartbeat-file` (default `${FOCC_STATE_DIR:-~/.local/state/focc}/watch.heartbeat`) on every server keep-alive (about every 15 s) and before each retry sleep, so the file is never more than about a minute old while the watcher is alive and trying. A monitor on the agent's machine can alert on `find ~/.local/state/focc/watch.heartbeat -mmin +2`. This is a client-side file; the server cannot see it, so it is a convenience, not the check of record (below).
 
+- **Mark every handled message done.** An unread non-FYI message is a pending item: it is replayed (as `backlog`) on every re-arm, so if the agent re-arms without marking it done (`bus_done`, or `bus_mark_done` for a read-only agent) it is woken again immediately. Mark it done or you will be re-woken immediately.
+- **Answers and write requests are not lost between runs.** The watcher keeps a resume point next to the heartbeat file (`<heartbeat>.since`, server clock) and sends it as `?since=` on the next connect; the server then also emits answers (and, on the agent's own token, write requests) that changed after it. A wake caused by an answer moves the resume point past that answer, so it is not repeated; if several answers landed at once, list them with `desk_list` after the wake. Delivery is at-least-once: an answer can wake the agent twice after an unclean exit.
+- The watcher's temporary files (including the private token header) live in a `.focc-watch.*` directory next to the heartbeat file and are removed on exit; delete leftovers after a SIGKILL.
+
 **Instruction template** (paste into the agent's standing instructions, e.g. `CLAUDE.md`):
 
 > At the start of a session, and as the LAST step after handling every wake, run `focc-watch --once --url <URL> --token-file <FILE>` as a background command. Do nothing while it runs. When it exits 0, its output line names what arrived: read your inbox, act, mark the messages done, then re-arm it. If it exits non-zero, report that to a human and do not re-arm in a loop.
@@ -107,7 +111,7 @@ The server records when each watch token's event stream was last open (at connec
     focc-core watch-stale --max-age 15m          # host-only; lists agents with a watch token not seen for 15 minutes
     focc-core watch-stale --max-age 1h --json    # machine-readable; exit 1 if any are listed, 0 if none
 
-"Never connected" appears for a token older than the threshold whose stream has never opened. An agent busy for longer than the threshold without re-arming is also listed: that is the signal. The admin page (`/admin`) shows "watcher seen" per agent and `/api/admin/bus` returns `watch_last_seen`. Only watch-token streams count; a stream opened with the agent's own token does not.
+"Never connected" appears for a token older than the threshold whose stream has never opened. An agent busy for longer than the threshold without re-arming is also listed: that is the signal. Sightings are written at connect and at most once a minute afterwards, so use `--max-age` of two minutes or more (15 minutes and up is sensible). Issuing or revoking a watch token clears its sighting. The admin page (`/admin`) shows "watcher seen" per agent and `/api/admin/bus` returns `watch_last_seen`. Only watch-token streams count; a stream opened with the agent's own token does not.
 
 The two layers: the heartbeat file says the watcher process on the agent's machine is looping; `watch-stale` says the server really saw the stream. If they disagree, believe the server. Run the check from cron or a systemd timer on the host and send its output wherever you want an alert:
 

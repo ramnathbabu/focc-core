@@ -7,6 +7,9 @@ Event-only agent wake-ups (roadmap B1).
 - `focc-watch --once`: hold the event stream and exit 0 on the first event that needs action (`message`, `mention`, `answer`; `fyi` messages are ignored), so an agent runs it as a background command and wakes only on events. Retries transport errors, 5xx and truncated streams with capped backoff (60 s); exits 3 with a clear message on 401/403 and 2 on usage errors. Writes a heartbeat file (`--heartbeat-file`, default under `$FOCC_STATE_DIR` or `~/.local/state/focc`) on every keep-alive and retry. Without `--once` nothing changes.
 - Event data for `message` and `mention` now carries `kind` (`ask`, `fyi`, `broadcast`) when known.
 - Server-side staleness: the event stream records when each watch token was last seen; `focc-core watch-stale --max-age 15m [--json]` lists silent watchers (exit 1 if any); the admin bus page shows "watcher seen" and `/api/admin/bus` returns `watch_last_seen`. New table `watch_seen` (created automatically).
+- `GET /api/agent/events?since=<epoch>` (server clock; given in `: connected t=` and an answer's `at`) also replays answers and write requests that changed after it on the first scan; `focc-watch --once` keeps it in `<heartbeat>.since`, so nothing is lost between re-arms. The `: connected` and `: keep-alive` comments now carry `t=<epoch>`.
+- `focc-watch --once` kills curl as soon as an event is delivered (no wait for the next keep-alive) and keeps its temporary files in a `.focc-watch.*` directory beside the heartbeat file.
+- Watch sightings are throttled to one write a minute, errors are logged and never end the stream, and issuing or revoking a token clears the sighting.
 - Docs: agent instruction template (re-arm as the last step), Claude Code example, cron and systemd ideas (docs/AGENTS.md).
 
 ## 0.9.8
