@@ -8,25 +8,42 @@
 #   FOCC <kind> from=<sender> subject=<subject, max 100 chars> id=<id>
 #   FOCC backlog <kind> from=... subject=... id=...      (unread items already waiting when we connected)
 #   FOCC stopped: token revoked                          (then exit 3; do not restart)
+#
+#   focc-watch --once --url ... --token-file ... [--heartbeat-file PATH]
+# --once: run as a BACKGROUND command; it exits 0 on the first event that needs action (message, mention, answer; an
+# "fyi" message never counts), after printing that one line. Re-arm it as the last step of each wake. It exits 3
+# (stdout "FOCC stopped: token refused (HTTP 401|403)") on a refused token and 2 on usage errors; transport errors,
+# truncated replies included, are retried with backoff (5 s doubling, capped at 60 s in this mode). While waiting it
+# writes the epoch seconds to the heartbeat file (default ${FOCC_STATE_DIR:-~/.local/state/focc}/watch.heartbeat)
+# on every server keep-alive (about every 15 s) and before every retry sleep.
 # Network errors reconnect with backoff (5 s doubling to 300 s). An id is printed at most once per run.
 # Needs: POSIX sh, curl >= 7.55 (for -H @file), sed, tr, cut, mktemp. The token goes to curl through a private
 # header file, never through argv, so it does not show in `ps`.
 set -u
 umask 077
 
-url="" tokfile="" min=5 max=300
+url="" tokfile="" min=5 max=300 once=0 hb=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --url) url=${2:-}; shift 2 ;;
     --token-file) tokfile=${2:-}; shift 2 ;;
     --backoff-min) min=${2:-5}; shift 2 ;;
     --backoff-max) max=${2:-300}; shift 2 ;;
-    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --once) once=1; shift ;;
+    --heartbeat-file) hb=${2:-}; shift 2 ;;
+    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "focc-watch: unknown argument $1" >&2; exit 2 ;;
   esac
 done
 [ -n "$url" ] && [ -n "$tokfile" ] || { echo "usage: focc-watch --url URL --token-file PATH" >&2; exit 2; }
 [ -r "$tokfile" ] || { echo "focc-watch: cannot read $tokfile" >&2; exit 2; }
+
+if [ "$once" -eq 1 ]; then
+  [ "$max" -gt 60 ] && max=60
+  [ -n "$hb" ] || hb="${FOCC_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/focc}/watch.heartbeat"
+  mkdir -p "$(dirname "$hb")" 2>/dev/null && printf "%s\n" "$(date +%s)" > "$hb" 2>/dev/null || { echo "focc-watch: cannot write heartbeat file $hb" >&2; exit 2; }
+fi
+beat() { [ -n "$hb" ] && printf '%s\n' "$(date +%s)" > "$hb" 2>/dev/null; return 0; }
 
 work=$(mktemp -d) || exit 2
 trap 'rm -rf "$work"' EXIT HUP INT TERM
@@ -42,14 +59,16 @@ jstr() {
 
 emit() { # kind id data
   kind=$1; sid=$2; data=$3
-  grep -qxF -- "$sid" "$work/seen" 2>/dev/null && return 0
+  grep -qxF -- "$sid" "$work/seen" 2>/dev/null && return 1
   printf '%s\n' "$sid" >> "$work/seen"
+  if [ "$once" -eq 1 ] && [ "$kind" != answer ] && [ "$(jstr kind "$data")" = fyi ]; then return 1; fi
   if [ "$kind" = answer ]; then from=desk; subj=$(jstr title "$data"); else from=$(jstr from "$data"); subj=$(jstr subject "$data"); fi
   subj=$(printf '%s' "$subj" | cut -c1-100)
   mid=$(jstr id "$data")
   pre="FOCC"
   case "$data" in *'"backlog": true'*) pre="FOCC backlog" ;; esac
   printf '%s %s from=%s subject=%s id=%s\n' "$pre" "$kind" "${from:--}" "$subj" "${mid:-$sid}"
+  return 0
 }
 
 # one connection. Pipeline status = the reader's: 3 revoked/refused, 0 connected then closed, 10 never connected
@@ -60,14 +79,18 @@ session() {
     while IFS= read -r line; do
       line=${line%"$(printf '\r')"}
       case "$line" in
-        HTTPSTATUS:401|HTTPSTATUS:403) echo "FOCC stopped: token revoked"; exit 3 ;;
-        ': connected'*) connected=1 ;;
+        HTTPSTATUS:401|HTTPSTATUS:403)
+          if [ "$once" -eq 1 ]; then echo "FOCC stopped: token refused (HTTP ${line#HTTPSTATUS:}); check or re-issue the watch token"
+          else echo "FOCC stopped: token revoked"; fi
+          exit 3 ;;
+        ': connected'*) connected=1; beat ;;
+        ': keep-alive'*) beat ;;
         event:*) ev=${line#event:}; ev=${ev# } ;;
         id:*) sid=${line#id:}; sid=${sid# } ;;
         data:*) data=${line#data:}; data=${data# } ;;
         '')
           case "$ev" in
-            message|mention|answer) emit "$ev" "${sid:-$ev}" "$data" ;;
+            message|mention|answer) if emit "$ev" "${sid:-$ev}" "$data" && [ "$once" -eq 1 ]; then exit 20; fi ;;
             error) case "$data" in *revoked*) echo "FOCC stopped: token revoked"; exit 3 ;; esac ;;
           esac
           ev="" sid="" data="" ;;
@@ -83,8 +106,10 @@ while :; do
   session
   case $? in
     3) exit 3 ;;
+    20) exit 0 ;;
     0) delay=$min ;;
   esac
+  beat
   sleep "$delay"
   delay=$((delay * 2)); [ "$delay" -gt "$max" ] && delay=$max
 done
