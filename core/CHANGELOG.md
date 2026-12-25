@@ -1,5 +1,14 @@
 # focc-core changelog
 
+## Unreleased
+
+Event-only agent wake-ups (roadmap B1).
+
+- `focc-watch --once`: hold the event stream and exit 0 on the first event that needs action (`message`, `mention`, `answer`; `fyi` messages are ignored), so an agent runs it as a background command and wakes only on events. Retries transport errors, 5xx and truncated streams with capped backoff (60 s); exits 3 with a clear message on 401/403 and 2 on usage errors. Writes a heartbeat file (`--heartbeat-file`, default under `$FOCC_STATE_DIR` or `~/.local/state/focc`) on every keep-alive and retry. Without `--once` nothing changes.
+- Event data for `message` and `mention` now carries `kind` (`ask`, `fyi`, `broadcast`) when known.
+- Server-side staleness: the event stream records when each watch token was last seen; `focc-core watch-stale --max-age 15m [--json]` lists silent watchers (exit 1 if any); the admin bus page shows "watcher seen" and `/api/admin/bus` returns `watch_last_seen`. New table `watch_seen` (created automatically).
+- Docs: agent instruction template (re-arm as the last step), Claude Code example, cron and systemd ideas (docs/AGENTS.md).
+
 ## 0.9.8
 
 Personal identity tokens (proof of who, nothing more).

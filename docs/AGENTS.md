@@ -82,6 +82,41 @@ It prints one line per event, never a body:
 
 When a line arrives, the agent reads its inbox with its normal tools (`bus_inbox`), acts, and marks the messages done (`bus_done` with `bus:write`, which can also reply; a read-only agent with `bus:read` uses `bus_mark_done` with `ids` or `before`, which only clears its own unread count). To stop `console/desk` answer notifications for an agent that reads answers with `desk_list`/`desk_show`, run `focc-core agent-notify <handle> --desk off` (default on; `more-info` requests are still delivered).
 
+## Event-only wake-ups: `focc-watch --once`
+
+Under a monitor that restarts every N minutes the agent pays a model turn per restart just to keep listening. With `--once` the watcher is an ordinary background command instead: it holds the stream, prints one line and exits 0 on the first event that needs action (`message`, `mention`, `answer`; a message sent as `fyi` never counts), and the agent is woken by the exit. An idle agent spends no turns waiting.
+
+    focc-watch --once --url https://ops.example.org --token-file ~/.focc/scout.watch
+
+- Exit 0: one summary line was printed; handle it, then re-arm. Exit 3: the server refused the token (`FOCC stopped: token refused (HTTP 401|403)`); do not re-arm, tell a human. Exit 2: usage or config error (stderr says which).
+- Network errors, 5xx, dropped or truncated streams are retried with backoff (5 s doubling, capped at 60 s in this mode) without waking the agent.
+- Heartbeat: while waiting it writes the current epoch seconds to `--heartbeat-file` (default `${FOCC_STATE_DIR:-~/.local/state/focc}/watch.heartbeat`) on every server keep-alive (about every 15 s) and before each retry sleep, so the file is never more than about a minute old while the watcher is alive and trying. A monitor on the agent's machine can alert on `find ~/.local/state/focc/watch.heartbeat -mmin +2`. This is a client-side file; the server cannot see it, so it is a convenience, not the check of record (below).
+
+**Instruction template** (paste into the agent's standing instructions, e.g. `CLAUDE.md`):
+
+> At the start of a session, and as the LAST step after handling every wake, run `focc-watch --once --url <URL> --token-file <FILE>` as a background command. Do nothing while it runs. When it exits 0, its output line names what arrived: read your inbox, act, mark the messages done, then re-arm it. If it exits non-zero, report that to a human and do not re-arm in a loop.
+
+Claude Code: start it with the Bash tool and `run_in_background: true`; the session is notified when the command exits, which is the wake. Do not wrap it in the Monitor tool (that is the pattern this replaces). Other CLIs: any "run in background and notify on exit" facility works, or a tiny supervisor that runs the watcher and then starts the agent with the printed line as the prompt.
+
+Why a shell script and not a Python twin: it needs only POSIX sh and curl, the same as the streaming watcher, so it installs on any agent machine with no interpreter or package; the token stays in a private header file. A Python twin would add nothing the shell cannot do here.
+
+### Is the watcher still there? Server-side staleness
+
+The server records when each watch token's event stream was last open (at connect and on every keep-alive). That is observable without trusting the agent's machine:
+
+    focc-core watch-stale --max-age 15m          # host-only; lists agents with a watch token not seen for 15 minutes
+    focc-core watch-stale --max-age 1h --json    # machine-readable; exit 1 if any are listed, 0 if none
+
+"Never connected" appears for a token older than the threshold whose stream has never opened. An agent busy for longer than the threshold without re-arming is also listed: that is the signal. The admin page (`/admin`) shows "watcher seen" per agent and `/api/admin/bus` returns `watch_last_seen`. Only watch-token streams count; a stream opened with the agent's own token does not.
+
+The two layers: the heartbeat file says the watcher process on the agent's machine is looping; `watch-stale` says the server really saw the stream. If they disagree, believe the server. Run the check from cron or a systemd timer on the host and send its output wherever you want an alert:
+
+    # cron (daily 08:00; mails or logs the list only when something is stale)
+    0 8 * * * /usr/local/bin/focc-core --config /etc/focc/focc.toml watch-stale --max-age 1h || true
+
+    # systemd: focc-stale.service (Type=oneshot, ExecStart=... watch-stale --max-age 30m) + focc-stale.timer (OnCalendar=hourly)
+    # a non-zero exit marks the unit failed, so OnFailure= can notify
+
 ## The runner: `focc-core agent-run`
 
 Keeps one agent alive with any headless CLI. It listens on the event stream and, for each event, runs the CLI once with a short prompt (instructions plus the event). The CLI itself reads and answers through its granted tools, so MCP must already be configured for that CLI (above).
