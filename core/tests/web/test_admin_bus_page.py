@@ -77,6 +77,8 @@ def test_json_twin(env):
     bot = next(a for a in d["agents"] if a["handle"] == "team/bot")
     assert bot["status"] == "active" and bot["watch_token"] is True and bot["unread"] == 3 and bot["sent_24h"] == 5
     assert bot["scopes"] == ["bus:read"]
+    assert bot["watch_last_seen"] is None                      # token issued, stream never opened
+    assert "watcher seen" in login(env, "olive").get("/admin").text
     assert {g["name"]: g["members"] for g in d["groups"]}["ops"] == ["team/bot", "team/other"]
     assert {p["handle"] for p in d["people"]} == {"olive", "ann"}
     assert d["bus_error"] is None and len(d["messages"]) == 1

@@ -53,6 +53,9 @@ CREATE TABLE IF NOT EXISTS agents (
 CREATE TABLE IF NOT EXISTS watch_tokens (
   handle TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, created_at REAL NOT NULL, revoked_at REAL
 );
+CREATE TABLE IF NOT EXISTS watch_seen (
+  handle TEXT PRIMARY KEY, connected_at REAL, beat_at REAL
+);
 CREATE TABLE IF NOT EXISTS person_tokens (
   id TEXT PRIMARY KEY, handle TEXT NOT NULL, label TEXT NOT NULL, hash TEXT NOT NULL UNIQUE,
   created_at REAL NOT NULL, expires_at REAL NOT NULL, last_used_at REAL, revoked_at REAL
@@ -487,6 +490,7 @@ class AgentMixin:
             if w is not None and w["revoked_at"] is None:
                 raise AuthError(f"{handle} already has a watch token; revoke it first (agent-watch-revoke)")
             raw = "fw_" + secrets.token_urlsafe(32)
+            c.execute("DELETE FROM watch_seen WHERE handle=?", (handle,))      # a new token starts unseen
             c.execute("INSERT OR REPLACE INTO watch_tokens(handle,hash,created_at,revoked_at) VALUES (?,?,?,NULL)",
                       (handle, _h(raw), self.now()))
             self._audit(c, "watch-issue", handle, by)
@@ -496,12 +500,47 @@ class AgentMixin:
         with self._c() as c:
             n = c.execute("UPDATE watch_tokens SET revoked_at=? WHERE handle=? AND revoked_at IS NULL",
                           (self.now(), handle)).rowcount
+            c.execute("DELETE FROM watch_seen WHERE handle=?", (handle,))
             self._audit(c, "watch-revoke", handle, by)
         return bool(n)
 
     def watch_exists(self, handle: str) -> bool:
         with self._c() as c:
             return c.execute("SELECT 1 FROM watch_tokens WHERE handle=? AND revoked_at IS NULL", (handle,)).fetchone() is not None
+
+    def watch_touch(self, handle: str, connected: bool = False) -> None:
+        """Record that the event stream of this handle's watch token is open right now (called at connect and on each
+        keep-alive). This is what the server can observe; it does not depend on any file on the agent's machine."""
+        t = self.now()
+        with self._c() as c:
+            c.execute("INSERT INTO watch_seen(handle,connected_at,beat_at) VALUES (?,?,?) "
+                      "ON CONFLICT(handle) DO UPDATE SET beat_at=excluded.beat_at"
+                      + (", connected_at=excluded.connected_at" if connected else ""),
+                      (handle, t if connected else None, t))
+
+    def watch_seen(self, handle: str) -> float | None:
+        """Last time the watch stream of this handle was observed open (epoch seconds), or None."""
+        with self._c() as c:
+            r = c.execute("SELECT beat_at FROM watch_seen WHERE handle=?", (handle,)).fetchone()
+        return r["beat_at"] if r else None
+
+    def watch_stale(self, max_age: float) -> list[dict]:
+        """Active agents with a live watch token whose stream has not been seen for `max_age` seconds (or never, when the
+        token itself is older than that). Oldest silence first. A busy agent that has not re-armed its watcher is listed too."""
+        now = self.now()
+        with self._c() as c:
+            rows = c.execute("SELECT w.handle, w.created_at, s.connected_at, s.beat_at FROM watch_tokens w "
+                             "JOIN agents a ON a.handle=w.handle AND a.status='active' "
+                             "LEFT JOIN watch_seen s ON s.handle=w.handle WHERE w.revoked_at IS NULL").fetchall()
+        out = []
+        for r in rows:
+            seen = r["beat_at"]
+            if seen is not None and seen < r["created_at"]:
+                seen = None                                  # a sighting of an earlier token
+            ref = seen if seen is not None else r["created_at"]
+            if now - ref > max_age:
+                out.append({"handle": r["handle"], "last_seen": seen, "age": now - ref, "never": seen is None})
+        return sorted(out, key=lambda d: -d["age"])
 
     def watch_agent(self, raw: str | None) -> Agent | None:
         """A live watch token -> its ACTIVE parent agent, else None (revoked token, or parent not active)."""

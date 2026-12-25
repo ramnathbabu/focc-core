@@ -335,6 +335,31 @@ def cmd_agent_watch_revoke(s: Settings, a) -> int:
     return 0
 
 
+def parse_age(text: str) -> float:
+    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*([smhd]?)\s*", text or "")
+    if not m:
+        raise AuthError(f"bad --max-age {text!r}; use e.g. 90s, 15m, 2h, 1d")
+    return float(m.group(1)) * {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}[m.group(2)]
+
+
+def _fmt_age(sec: float) -> str:
+    return f"{int(sec // 86400)}d" if sec >= 86400 else f"{int(sec // 3600)}h" if sec >= 3600 else f"{int(sec // 60)}m"
+
+
+def cmd_watch_stale(s: Settings, a) -> int:
+    """Host-only: list agents whose watch stream has not been seen by the server for --max-age. Exit 1 if any (cron-friendly)."""
+    rows = _auth(s).watch_stale(parse_age(a.max_age))
+    if a.json:
+        print(json.dumps(rows))
+    else:
+        for r in rows:
+            seen = "never connected" if r["never"] else f"last seen {_fmt_age(r['age'])} ago"
+            print(f"{r['handle']:28} {seen}")
+        if not rows:
+            print(f"all watchers seen within {a.max_age}")
+    return 1 if rows else 0
+
+
 def cmd_agent_list(s: Settings, a) -> int:
     auth = _auth(s)
     for ag in auth.agent_list():
@@ -543,6 +568,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--token-file", required=True, metavar="PATH")
     p = sub.add_parser("person-token-revoke"); p.add_argument("handle"); p.add_argument("--label", required=True)
     p = sub.add_parser("agent-watch-revoke"); p.add_argument("handle")
+    p = sub.add_parser("watch-stale", help="host-only: list agents whose event-stream watcher has not been seen for --max-age (exit 1 if any)")
+    p.add_argument("--max-age", default="15m"); p.add_argument("--json", action="store_true")
     sub.add_parser("agent-list")
     p = sub.add_parser("agent-webhook", help="admin: push events to a cloud bot (URL/bearer stored encrypted, write-only)")
     p.add_argument("handle"); p.add_argument("--url"); p.add_argument("--url-from-env", metavar="VAR")
@@ -580,7 +607,7 @@ def main(argv: list[str] | None = None) -> int:
               "user-passwd": cmd_user_passwd, "token-issue-readonly": cmd_token_issue, "token-revoke": cmd_token_revoke,
               "migrate": cmd_migrate, "agent-invite": cmd_agent_invite, "agent-approve": cmd_agent_approve, "connector-list": cmd_connector_list, "connector-revoke": cmd_connector_revoke,
               "write-requests": cmd_write_requests, "write-request-resolve": cmd_write_request_resolve, "agent-provision": cmd_agent_provision,
-              "agent-scopes": cmd_agent_scopes, "agent-revoke": cmd_agent_revoke, "agent-notify": cmd_agent_notify, "agent-list": cmd_agent_list, "agent-watch-token": cmd_agent_watch_token, "agent-watch-revoke": cmd_agent_watch_revoke, "person-token": cmd_person_token, "person-token-revoke": cmd_person_token_revoke, "mcp-serve": cmd_mcp_serve, "agent-run": cmd_agent_run, "agent-webhook": cmd_agent_webhook, "agent-webhook-list": cmd_agent_webhook_list,
+              "agent-scopes": cmd_agent_scopes, "agent-revoke": cmd_agent_revoke, "agent-notify": cmd_agent_notify, "agent-list": cmd_agent_list, "agent-watch-token": cmd_agent_watch_token, "agent-watch-revoke": cmd_agent_watch_revoke, "watch-stale": cmd_watch_stale, "person-token": cmd_person_token, "person-token-revoke": cmd_person_token_revoke, "mcp-serve": cmd_mcp_serve, "agent-run": cmd_agent_run, "agent-webhook": cmd_agent_webhook, "agent-webhook-list": cmd_agent_webhook_list,
               "agent-webhook-retry": cmd_agent_webhook_retry, "agent-webhook-run": cmd_agent_webhook_run, "push-check": cmd_push_check}[a.cmd]
         return fn(s, a)
     except (AuthError, ConfigError) as e:
