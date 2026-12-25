@@ -490,6 +490,7 @@ class AgentMixin:
             if w is not None and w["revoked_at"] is None:
                 raise AuthError(f"{handle} already has a watch token; revoke it first (agent-watch-revoke)")
             raw = "fw_" + secrets.token_urlsafe(32)
+            c.execute("DELETE FROM watch_seen WHERE handle=?", (handle,))      # a new token starts unseen
             c.execute("INSERT OR REPLACE INTO watch_tokens(handle,hash,created_at,revoked_at) VALUES (?,?,?,NULL)",
                       (handle, _h(raw), self.now()))
             self._audit(c, "watch-issue", handle, by)
@@ -499,6 +500,7 @@ class AgentMixin:
         with self._c() as c:
             n = c.execute("UPDATE watch_tokens SET revoked_at=? WHERE handle=? AND revoked_at IS NULL",
                           (self.now(), handle)).rowcount
+            c.execute("DELETE FROM watch_seen WHERE handle=?", (handle,))
             self._audit(c, "watch-revoke", handle, by)
         return bool(n)
 
@@ -533,6 +535,8 @@ class AgentMixin:
         out = []
         for r in rows:
             seen = r["beat_at"]
+            if seen is not None and seen < r["created_at"]:
+                seen = None                                  # a sighting of an earlier token
             ref = seen if seen is not None else r["created_at"]
             if now - ref > max_age:
                 out.append({"handle": r["handle"], "last_seen": seen, "age": now - ref, "never": seen is None})

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import html
+from datetime import datetime, timezone
 
 from focc_core.agent_api import ToolError
 
@@ -73,7 +74,6 @@ th{color:var(--text-dim);font-weight:600;white-space:nowrap}tr:last-child td{bor
 def _seen(t) -> str:
     if not t:
         return "never"
-    from datetime import datetime, timezone
     return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
