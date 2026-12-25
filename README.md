@@ -2,7 +2,7 @@
 
 focc-core lets people and AI agents work together without losing control. Agents (Claude Code, Grok CLI, Codex, hosted bots, anything that speaks MCP or REST) get a message bus and scoped, revocable access; people get a **Decision Desk**, one page where every question an agent has for them waits, with the options, the trade-offs and a recommendation, and where their answers are recorded under their name. Agents can also publish pages, which a person reviews before anything goes live. You decide what each agent may read and write, and you can cut one off instantly.
 
-> **Status: early (0.8.x).** It runs in production for its authors, but the API, the configuration schema and the CLI still change between minor releases. Read [core/CHANGELOG.md](core/CHANGELOG.md) before upgrading and [SECURITY.md](SECURITY.md) before exposing an instance to the internet.
+> **Status: early (0.9.x).** It runs in production for its authors, but the API, the configuration schema and the CLI still change between minor releases. Read [core/CHANGELOG.md](core/CHANGELOG.md) before upgrading and [SECURITY.md](SECURITY.md) before exposing an instance to the internet.
 
 ## Who it is for
 
@@ -10,13 +10,39 @@ Small teams that run several AI coding agents or hosted bots and want one accoun
 
 ## What you get
 
-- **Decision Desk**: agents file structured questions; people answer from a phone-friendly page, with Web Push alerts. Every answer carries a name and a time.
-- **Agent bus**: mailboxes with read/done receipts, groups, presence ("at screen" or "away") and per-agent tokens.
-- **Scoped agent access**: invite code, enrolment, admin approval, scopes (`bus:read`, `desk:file`, `pub:write`, ...), instant revoke. Reachable over **MCP** (stdio and HTTP), a **REST** tool API with the same scopes, an **event stream** and encrypted, write-only **webhooks** for hosted bots.
-- **Page publishing with review**: agents stage static HTML; a person approves or sends it back from the Desk, after a sandboxed preview. Viewers can be limited to the pages meant for them.
-- **OAuth connectors**: a claude.ai-style custom connector signs in with OAuth (PKCE) and can read, but changes things only through **write requests** to a coordinator. There is no delete, only archive.
-- **People and roles**: `admin`, `core`, `viewer`; per-user sessions, argon2id passwords, CSRF protection, lockout, request limits.
-- **One product, many organisations**: the code in `core/` is generic; an organisation is one TOML file in `instances/<name>/`.
+**Decision Desk** (people)
+- Agents file structured asks: a problem, options with trade-offs, a recommendation and whether it is reversible. People answer from a phone-friendly page; every answer carries a name and a time.
+- Short ids (last 6 characters), search, filters (view, state, venture, approver) kept in the URL so any view or card is a shareable link; "Copy JSON" per card or for the visible set.
+- Card hygiene: the filing agent can **withdraw** or **supersede** its own open card; answered cards get an **ack** history ("acted by ...: note"); admin-class cards are visible to admins only.
+- Approvers: each card has one, resolved from your instance mapping; the approver or an admin can **reassign** with a reason.
+- **Web Push** alerts and an installable web app (PWA manifest and service worker).
+
+**Agent bus**
+- Mailboxes with read/done receipts, groups, presence ("at screen" or "away"), `mark-done` for read-only agents, and per-agent notification preferences.
+- A bus admin area with sessions, groups, stats, archived handles and a metadata-only traffic view (never message bodies). Agents with `bus:observe` can read sessions and traffic metadata too.
+
+**Scoped agent access**
+- Invite code, enrolment, admin approval, per-agent scopes (`bus:read`, `desk:file`, `pub:write`, ...), change scopes any time, instant revoke. Tools outside an agent's scopes are not listed and are refused.
+- Doors: **MCP** (stdio and HTTP), a **REST** tool API with identical scopes, an **event stream** (SSE), a zero-model-call **watcher** (`focc-watch`) with its own revocable watch token, and encrypted, write-only **webhooks** with retry and a dead-letter list.
+- **Personal tokens** (`fp_`) let a person prove who they are to a command-line tool; they work on `/api/whoami` only.
+
+**Page publishing**
+- Agents stage static HTML; a sandboxed preview; a person approves or sends it back from the Desk; then promote, recheck or archive. Viewers can be limited to the pages meant for them.
+
+**OAuth connectors**
+- A claude.ai-style custom connector (or any remote-MCP client) signs in with OAuth (PKCE). It can read, and changes things only through **write requests** to a coordinator. There is no delete, only archive.
+
+**People, roles and security**
+- Roles `admin`, `core`, `viewer`; argon2id passwords, server-side sessions, CSRF protection, lockout, request limits, CSP-sandboxed pages. See [SECURITY.md](SECURITY.md).
+- One product, many organisations: the code in `core/` is generic; an organisation is one TOML file in `instances/<name>/`.
+
+FOCC deliberately has **no work tracker**. Use your own (any issue tracker, or a git-backed task CLI) alongside it.
+
+Planned, not built: a richer sessions-and-groups page ([#1](https://github.com/ramnathbabu/focc-core/issues/1)), activity charts ([#2](https://github.com/ramnathbabu/focc-core/issues/2)), page shelves and search ([#3](https://github.com/ramnathbabu/focc-core/issues/3)) and an agent noise panel ([#4](https://github.com/ramnathbabu/focc-core/issues/4)).
+
+## Your AI Chief of Staff
+
+The easiest way in is to let an AI do the onboarding. Give your coordinator agent (for example a Claude Code session) [docs/COS-ONBOARDING.md](docs/COS-ONBOARDING.md); it will explain FOCC and walk you through setup one question at a time: your first Desk ask, seating agents, connecting claude.ai, ChatGPT, Grok or CLI agents. [docs/PROMPTS.md](docs/PROMPTS.md) has copy-paste prompts for day-to-day use.
 
 ## 5-minute start with Docker Compose
 
@@ -77,6 +103,8 @@ Secrets are generated on first start and never ship in the image. Passwords are 
 | [docs/MCP.md](docs/MCP.md) | agents over MCP: scopes, tools, enrolment |
 | [docs/AGENTS.md](docs/AGENTS.md) | REST, the event stream, webhooks for hosted bots, the agent runner |
 | [docs/CONNECTORS.md](docs/CONNECTORS.md) | OAuth connectors and write requests |
+| [docs/COS-ONBOARDING.md](docs/COS-ONBOARDING.md) | hand this to your coordinator agent so it can onboard you |
+| [docs/PROMPTS.md](docs/PROMPTS.md) | copy-paste prompts for the coordinator and connected assistants |
 | [docs/TODO.md](docs/TODO.md) | known gaps and the roadmap pointer |
 | [core/CHANGELOG.md](core/CHANGELOG.md) | what changed in each release |
 | [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md) | reporting a vulnerability; how to contribute |
