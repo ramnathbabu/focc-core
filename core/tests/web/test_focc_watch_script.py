@@ -22,7 +22,7 @@ def sse(kind, eid, data):
 class Stub:
     def __init__(self, plan):
         """plan: one entry per connection: an int status, or a list of SSE text chunks."""
-        self.plan, self.hits, self.auth = list(plan), 0, []
+        self.plan, self.hits, self.auth, self.paths, self.t = list(plan), 0, [], [], 1000
         outer = self
 
         class H(BaseHTTPRequestHandler):
@@ -32,6 +32,7 @@ class Stub:
             def do_GET(self):
                 outer.hits += 1
                 outer.auth.append(self.headers.get("Authorization"))
+                outer.paths.append(self.path)
                 step = outer.plan.pop(0) if outer.plan else 401
                 if isinstance(step, int):
                     body = b'{"error": "invalid, revoked or expired token"}'
@@ -39,9 +40,14 @@ class Stub:
                     self.wfile.write(body)
                     return
                 self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.end_headers()
-                self.wfile.write(b": connected\n\n")
+                self.wfile.write(f": connected t={outer.t}\n\n".encode())
+                hold = 0
                 for chunk in step:
+                    if isinstance(chunk, (int, float)):
+                        hold = chunk
+                        continue
                     self.wfile.write(chunk.encode()); self.wfile.flush()
+                time.sleep(hold)                            # keep the connection open, like a quiet stream
 
         self.srv = HTTPServer(("127.0.0.1", 0), H)
         self.url = f"http://127.0.0.1:{self.srv.server_port}"
@@ -57,7 +63,9 @@ def run(stub, tmp_path, timeout=30, extra=()):
     p = subprocess.Popen(["sh", str(SCRIPT), "--url", stub.url, "--token-file", str(tf), "--backoff-min", "1", "--backoff-max", "2", *extra],
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
+        t0 = time.monotonic()
         out, err = p.communicate(timeout=timeout)
+        stub.elapsed = time.monotonic() - t0
     except subprocess.TimeoutExpired:
         p.kill()
         raise
@@ -231,3 +239,37 @@ def test_once_keepalive_refreshes_the_heartbeat_while_waiting(tmp_path):
         assert int(hb.read_text()) > 1000 and p.poll() is None
     finally:
         p.kill(); p.communicate(); stub.close()
+
+
+def test_once_exits_at_once_even_when_the_stream_stays_open(tmp_path):
+    stub = Stub([[msg("m1", "ask"), 12]])                   # the server holds the connection open for 12 s afterwards
+    rc, out, err, _ = once(stub, tmp_path)
+    assert rc == 0 and out.splitlines() == ["FOCC message from=a/b subject=do it id=m1"]
+    assert stub.elapsed < 5, "must not wait for curl to notice the closed pipe"
+
+
+def test_once_sends_and_saves_the_resume_point(tmp_path):
+    hb = tmp_path / "state" / "hb"
+    hb.parent.mkdir()
+    (tmp_path / "state" / "hb.since").write_text("555\n")
+    stub = Stub([[msg("m1", "ask")]])
+    rc, out, err = run(stub, tmp_path, extra=("--once", "--heartbeat-file", str(hb)))
+    assert rc == 0 and "since=555" in stub.paths[0]
+    assert (tmp_path / "state" / "hb.since").read_text().strip() == "1000"      # server clock at connect
+
+
+def test_once_an_answer_moves_the_resume_point_past_itself(tmp_path):
+    ans = sse("answer", "answer:a1:answered", {"type": "answer", "id": "a1", "title": "Pick", "state": "answered", "at": "1234"})
+    rc, out, err, hb = once(Stub([[ans]]), tmp_path)
+    assert rc == 0 and (hb.parent / "hb.since").read_text().strip() == "1234"
+
+
+def test_once_first_run_sends_no_resume_point(tmp_path):
+    stub = Stub([[msg("m1", "ask")]])
+    once(stub, tmp_path)
+    assert "since" not in stub.paths[0]
+
+
+def test_once_work_dir_lives_under_the_state_dir_and_is_removed(tmp_path):
+    rc, out, err, hb = once(Stub([[msg("m1", "ask")]]), tmp_path)
+    assert rc == 0 and not [p for p in hb.parent.iterdir() if p.name.startswith(".focc-watch.")]

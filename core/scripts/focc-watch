@@ -43,10 +43,15 @@ if [ "$once" -eq 1 ]; then
   [ -n "$hb" ] || hb="${FOCC_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/focc}/watch.heartbeat"
   mkdir -p "$(dirname "$hb")" 2>/dev/null && printf "%s\n" "$(date +%s)" > "$hb" 2>/dev/null || { echo "focc-watch: cannot write heartbeat file $hb" >&2; exit 2; }
 fi
+since="$hb.since"
 beat() { [ -n "$hb" ] && printf '%s\n' "$(date +%s)" > "$hb" 2>/dev/null; return 0; }
 
-work=$(mktemp -d) || exit 2
-trap 'rm -rf "$work"' EXIT HUP INT TERM
+if [ "$once" -eq 1 ]; then work=$(mktemp -d "$(dirname "$hb")/.focc-watch.XXXXXX"); else work=$(mktemp -d); fi || exit 2
+[ -n "$work" ] || exit 2
+cpid=""
+cleanup() { [ -n "$cpid" ] && kill "$cpid" 2>/dev/null; rm -rf "$work"; }
+trap cleanup EXIT
+trap 'exit 130' HUP INT TERM
 : > "$work/seen"
 { printf 'Authorization: Bearer '; tr -d '\r\n' < "$tokfile"; printf '\n'; } > "$work/hdr"
 [ -s "$work/hdr" ] || { echo "focc-watch: empty token file" >&2; exit 2; }
@@ -71,10 +76,20 @@ emit() { # kind id data
   return 0
 }
 
-# one connection. Pipeline status = the reader's: 3 revoked/refused, 0 connected then closed, 10 never connected
+# one connection. Status = the reader's: 3 revoked/refused, 20 event delivered (--once), 0 connected then closed,
+# 10 never connected. curl runs in the background into a FIFO so it can be killed the moment the reader is done
+# (otherwise a delivered event waits for curl to notice the closed pipe, up to one keep-alive).
+# --once resume point: the server clock at connect (or an answer's "at") is kept in "$hb.since" and sent as ?since=,
+# so an answer that landed between two runs is replayed instead of lost.
 session() {
-  curl -sSN -H @"$work/hdr" -w '\nHTTPSTATUS:%{http_code}\n' "${url%/}/api/agent/events?poll=3" 2>/dev/null |
-  {
+  q="poll=3"
+  if [ "$once" -eq 1 ] && [ -r "$since" ]; then
+    sv=$(tr -dc '0-9' < "$since" | cut -c1-12); [ -n "$sv" ] && q="$q&since=$sv"
+  fi
+  rm -f "$work/fifo"; mkfifo "$work/fifo" || return 10
+  curl -sSN -H @"$work/hdr" -w '\nHTTPSTATUS:%{http_code}\n' "${url%/}/api/agent/events?$q" > "$work/fifo" 2>/dev/null &
+  cpid=$!
+  (
     connected=0 ev="" sid="" data=""
     while IFS= read -r line; do
       line=${line%"$(printf '\r')"}
@@ -83,14 +98,20 @@ session() {
           if [ "$once" -eq 1 ]; then echo "FOCC stopped: token refused (HTTP ${line#HTTPSTATUS:}); check or re-issue the watch token"
           else echo "FOCC stopped: token revoked"; fi
           exit 3 ;;
-        ': connected'*) connected=1; beat ;;
+        ': connected'*)
+          connected=1; beat
+          if [ "$once" -eq 1 ]; then t=$(printf '%s' "${line#*t=}" | tr -dc '0-9'); case "$line" in *' t='*) [ -n "$t" ] && printf '%s\n' "$t" > "$since" ;; esac; fi ;;
         ': keep-alive'*) beat ;;
         event:*) ev=${line#event:}; ev=${ev# } ;;
         id:*) sid=${line#id:}; sid=${sid# } ;;
         data:*) data=${line#data:}; data=${data# } ;;
         '')
           case "$ev" in
-            message|mention|answer) if emit "$ev" "${sid:-$ev}" "$data" && [ "$once" -eq 1 ]; then exit 20; fi ;;
+            message|mention|answer)
+              if emit "$ev" "${sid:-$ev}" "$data" && [ "$once" -eq 1 ]; then
+                if [ "$ev" = answer ]; then at=$(jstr at "$data" | tr -dc '0-9'); [ -n "$at" ] && printf '%s\n' "$at" > "$since"; fi
+                exit 20
+              fi ;;
             error) case "$data" in *revoked*) echo "FOCC stopped: token revoked"; exit 3 ;; esac ;;
           esac
           ev="" sid="" data="" ;;
@@ -98,7 +119,10 @@ session() {
     done
     [ "$connected" -eq 1 ] && exit 0
     exit 10
-  }
+  ) < "$work/fifo"
+  rc=$?
+  kill "$cpid" 2>/dev/null; wait "$cpid" 2>/dev/null; cpid=""
+  return $rc
 }
 
 delay=$min
