@@ -81,7 +81,8 @@ def scan(src, handle: str, scopes, state: dict, first: bool, types: set[str] | N
                 continue
             out.append(Event(kind, m["id"], f"{kind}:{m['id']}", {
                 "type": kind, "id": m["id"], "handle": handle, "from": m.get("from_handle"),
-                "subject": m.get("subject"), "created": m.get("created"), "backlog": first}))
+                "subject": m.get("subject"), "created": m.get("created"), "backlog": first,
+                **({"kind": m["kind"]} if m.get("kind") else {})}))      # ask | fyi | broadcast; lets a watcher skip fyi
     if "answer" in allow:
         for a in src.asks():
             prev = state["asks"].get(a["ask_id"])

@@ -30,7 +30,8 @@ def collect(auth, bus) -> dict:
             "groups": b.get("groups", []), "liveness": b.get("liveness"), "last_seen": b.get("last_seen"),
             "enabled": b.get("enabled"), "archived": b.get("archived"),
             "unread": b.get("unread"), "sent_24h": b.get("sent_24h"),
-            "watch_token": bool(a and a.status == "active" and auth.watch_exists(h))})
+            "watch_token": bool(a and a.status == "active" and auth.watch_exists(h)),
+            "watch_last_seen": auth.watch_seen(h) if a and a.status == "active" else None})
     groups: dict[str, list[str]] = {}
     for x in sessions:
         for g in x.get("groups") or []:
@@ -69,12 +70,20 @@ table{border-collapse:collapse;width:100%;font-size:13.5px}th,td{text-align:left
 th{color:var(--text-dim);font-weight:600;white-space:nowrap}tr:last-child td{border-bottom:0}"""
 
 
+def _seen(t) -> str:
+    if not t:
+        return "never"
+    from datetime import datetime, timezone
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
 def render(data: dict, org: str) -> str:
     agents = _table(
-        ["handle", "status", "scopes", "groups", "liveness", "last seen", "unread", "sent 24h", "watch token"],
+        ["handle", "status", "scopes", "groups", "liveness", "last seen", "unread", "sent 24h", "watch token", "watcher seen"],
         [[_e(a["handle"]), _e(a["status"] or "-"), _list(a["scopes"]), _list(a["groups"]), _e(a["liveness"] or "-"),
           _e(a["last_seen"] or "-"), _e("-" if a["unread"] is None else a["unread"]),
-          _e("-" if a["sent_24h"] is None else a["sent_24h"]), "yes" if a["watch_token"] else "no"]
+          _e("-" if a["sent_24h"] is None else a["sent_24h"]), "yes" if a["watch_token"] else "no",
+          _e(_seen(a["watch_last_seen"]) if a["watch_token"] else "-")]
          for a in data["agents"]])
     groups = _table(["group", "members"], [[_e(g["name"]), _list(g["members"])] for g in data["groups"]])
     people = _table(["handle", "role", "status"], [[_e(p["handle"]), _e(p["role"]), _e(p["status"])] for p in data["people"]])

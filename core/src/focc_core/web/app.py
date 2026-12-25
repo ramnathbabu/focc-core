@@ -519,6 +519,8 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
             state = {"seen": set(), "asks": {}}
             started, first, last_beat = time.monotonic(), True, 0.0
             yield ": connected\n\n"
+            if p.via == "watch":
+                await asyncio.to_thread(auth.watch_touch, p.handle, True)
             while True:
                 if await request.is_disconnected():
                     return
@@ -537,6 +539,8 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
                     return
                 if time.monotonic() - last_beat > 15:
                     last_beat = time.monotonic()
+                    if p.via == "watch":
+                        await asyncio.to_thread(auth.watch_touch, p.handle)
                     yield ": keep-alive\n\n"
                 await asyncio.sleep(poll)
 
