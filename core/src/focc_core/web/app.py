@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import html
 import json
+import logging
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -478,10 +479,14 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
             return JSONResponse({"error": str(e)}, status_code=409)
         return JSONResponse({"result": result}, headers=NO_CACHE)
 
+    _last_touch: dict[str, float] = {}
+
     @app.get("/api/agent/events")
-    async def agent_events(request: Request, once: bool = False, wait: float = 0, poll: float = 3):
+    async def agent_events(request: Request, once: bool = False, wait: float = 0, poll: float = 3, since: float | None = None):
         """Server-sent events for an always-on agent: new message / mention for me, answer to a question I filed.
-        Only events the token's scopes allow are produced. `once` sends the backlog and closes; `wait` bounds the stream."""
+        Only events the token's scopes allow are produced. `once` sends the backlog and closes; `wait` bounds the stream.
+        `since` (epoch seconds, server clock, as given in `: connected t=` and in an answer's `at`) also replays answers and
+        write requests that changed after it on the first scan, for a watcher that re-arms between runs."""
         raw = _bearer_raw(request)
         types = None
         if raw.startswith("fw_"):           # a watch token: this endpoint only, message/mention/answer only, read straight from the bus db
@@ -498,6 +503,18 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
         from focc_core import agent_events
         if not (agent_events.allowed_types(p.scopes) & (types or set(agent_events.EVENT_TYPES))):
             return JSONResponse({"error": "no scope grants any event (need bus:read or desk:file)"}, status_code=403)
+
+        async def touch(handle: str, connected: bool = False) -> None:
+            """Record a watcher sighting. Keep-alive writes are throttled to one a minute per handle; a database error is
+            logged and never ends the stream."""
+            now = time.monotonic()
+            if not connected and now - _last_touch.get(handle, -1e9) < 60:
+                return
+            _last_touch[handle] = now
+            try:
+                await asyncio.to_thread(auth.watch_touch, handle, connected)
+            except Exception:  # noqa: BLE001
+                logging.getLogger("focc_core.web").warning("watch sighting not recorded for %s", handle, exc_info=True)
 
         def sse(kind: str, eid: str, data: dict) -> str:
             return f"event: {kind}\nid: {eid}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
@@ -516,11 +533,11 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
             return [sse(e.kind, e.key, e.data) for e in evs]
 
         async def stream():
-            state = {"seen": set(), "asks": {}}
+            state = {"seen": set(), "asks": {}, "since": since}
             started, first, last_beat = time.monotonic(), True, 0.0
-            yield ": connected\n\n"
+            yield f": connected t={int(time.time())}\n\n"
             if p.via == "watch":
-                await asyncio.to_thread(auth.watch_touch, p.handle, True)
+                await touch(p.handle, True)
             while True:
                 if await request.is_disconnected():
                     return
@@ -540,8 +557,8 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
                 if time.monotonic() - last_beat > 15:
                     last_beat = time.monotonic()
                     if p.via == "watch":
-                        await asyncio.to_thread(auth.watch_touch, p.handle)
-                    yield ": keep-alive\n\n"
+                        await touch(p.handle)
+                    yield f": keep-alive t={int(time.time())}\n\n"
                 await asyncio.sleep(poll)
 
         return StreamingResponse(stream(), media_type="text/event-stream",

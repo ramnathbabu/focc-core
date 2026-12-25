@@ -2,7 +2,9 @@
 so both apply exactly the same scope filter."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
 EVENT_TYPES = ("message", "mention", "answer", "write_request")
 
@@ -62,9 +64,20 @@ class DbSource:
         return asks.list_asks(self.conn, owner=self.handle)
 
 
+def _epoch(iso) -> float:
+    try:
+        d = datetime.fromisoformat(str(iso))
+    except ValueError:
+        return 0.0
+    return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp()
+
+
 def scan(src, handle: str, scopes, state: dict, first: bool, types: set[str] | None = None) -> list[Event]:
     """New events since the last scan. `state` carries {"seen": set, "asks": dict}. On the first scan the unread
-    backlog is returned (flagged) but old answers are not replayed."""
+    backlog is returned (flagged) but old answers are not replayed, unless state["since"] (epoch seconds, server clock)
+    is set: then answers and write requests that changed after it are emitted on the first scan too, so a watcher that
+    re-arms between runs does not lose them. Each carries "at" (epoch, rounded up) to use as the next resume point."""
+    since = state.get("since") if first else None
     allow = allowed_types(scopes) & (types if types is not None else set(EVENT_TYPES))
     out: list[Event] = []
     if allow & {"message", "mention"}:
@@ -87,21 +100,23 @@ def scan(src, handle: str, scopes, state: dict, first: bool, types: set[str] | N
         for a in src.asks():
             prev = state["asks"].get(a["ask_id"])
             state["asks"][a["ask_id"]] = a.get("state")
-            if first or prev == a.get("state") or a.get("state") == "open":
+            at = _epoch(a.get("updated_at"))
+            if a.get("state") == "open" or (first and not (since is not None and at > since)) or (not first and prev == a.get("state")):
                 continue
             out.append(Event("answer", a["ask_id"], f"answer:{a['ask_id']}:{a.get('state')}", {
                 "type": "answer", "id": a["ask_id"], "handle": handle, "title": a.get("title"),
-                "state": a.get("state"), "answer": a.get("answer")}))
+                "state": a.get("state"), "answer": a.get("answer"), "at": str(math.ceil(at))}))
     if "write_request" in allow:
         state.setdefault("reqs", {})
         for r in src.requests():
             sig = f"{r['status']}|{r['updated_at']}"
             prev = state["reqs"].get(r["id"])
             state["reqs"][r["id"]] = sig
-            if first or prev == sig or (r["status"] == "pending" and not r.get("reply")):
+            if (r["status"] == "pending" and not r.get("reply")) or \
+                    (first and not (since is not None and r["updated_at"] > since)) or (not first and prev == sig):
                 continue
             out.append(Event("write_request", r["id"], f"write_request:{r['id']}:{sig}", {
                 "type": "write_request", "id": r["id"], "request_id": r["id"], "handle": handle, "status": r["status"],
                 "op": r["op"], "target_kind": r["target_kind"], "target_id": r.get("target_id"),
-                "subject": f"write request {r['id']}: {r['status']}"}))
+                "subject": f"write request {r['id']}: {r['status']}", "at": str(math.ceil(r["updated_at"]))}))
     return out
