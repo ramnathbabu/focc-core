@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Desk: new admin page `/admin/sessions` (JSON twin `GET /api/admin/sessions`): one row per agent and per person with status, enabled, last seen, liveness, groups, scopes and live session, linked from `/admin` and `/settings`. Metadata only. If the bus is down, the people and the agent registry still show.
+- Desk: enable or disable an agent or a person from that page (`POST /api/admin/sessions/<handle>/enabled`, admin only, audit-logged as `session-enable` / `session-disable`), and revoke an active agent through the existing endpoint. Refused with 409: your own account, a coordinator or the Desk's own sender, and enabling an agent that is pending or revoked.
+- Bus: new Desk-only route `POST /desk/session-enabled` (loopback or private network plus the Desk secret); 404 for an unknown handle.
+
 ## 0.9.9
 
 Event-only agent wake-ups (roadmap B1).

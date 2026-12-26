@@ -10,7 +10,7 @@ TRAFFIC_LIMIT = 100
 _MSG_KEYS = ("id", "created", "from", "to", "cc", "kind", "subject", "receipts")
 
 
-def collect(auth, bus) -> dict:
+def collect(auth, bus, with_traffic: bool = True) -> dict:
     """Merge the Desk's agent registry with the bus's observe queries. A bus failure degrades to an
     error note; the people and agent-registry parts still render."""
     sessions: list[dict] = []
@@ -18,7 +18,8 @@ def collect(auth, bus) -> dict:
     err = None
     try:
         sessions = bus.call("GET", "/desk/observe/sessions", desk=True)["sessions"]
-        traffic = bus.call("GET", "/desk/observe/traffic", desk=True, params={"limit": TRAFFIC_LIMIT})["messages"]
+        if with_traffic:
+            traffic = bus.call("GET", "/desk/observe/traffic", desk=True, params={"limit": TRAFFIC_LIMIT})["messages"]
     except (ToolError, KeyError, TypeError) as e:
         err = f"bus unavailable ({getattr(e, 'status', type(e).__name__)})"
     by_handle = {x["handle"]: x for x in sessions}
@@ -29,6 +30,7 @@ def collect(auth, bus) -> dict:
         agents.append({
             "handle": h, "status": a.status if a else None, "scopes": list(a.scopes) if a else [],
             "groups": b.get("groups", []), "liveness": b.get("liveness"), "last_seen": b.get("last_seen"),
+            "last_session_seen": b.get("last_session_seen"), "last_cron_seen": b.get("last_cron_seen"),
             "enabled": b.get("enabled"), "archived": b.get("archived"),
             "unread": b.get("unread"), "sent_24h": b.get("sent_24h"),
             "watch_token": bool(a and a.status == "active" and auth.watch_exists(h)),
@@ -96,7 +98,7 @@ def render(data: dict, org: str) -> str:
     title = f"Bus admin - {_e(org)}"
     return (f"<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
             f"<meta name=color-scheme content='light dark'><title>{title}</title><style>{CSS}</style><body>"
-            f"<p><a href=/desk>Desk</a> &middot; <a href=/settings>Settings</a> &middot; <a href=/admin>Refresh</a></p>"
+            f"<p><a href=/desk>Desk</a> &middot; <a href=/settings>Settings</a> &middot; <a href=/admin/sessions>Sessions</a> &middot; <a href=/admin>Refresh</a></p>"
             f"<h1>Bus admin</h1><p class=dim>Read-only. Message bodies are never shown.</p>{note}"
             f"<h2>Agents</h2>{agents}<h2>Groups</h2>{groups}<h2>People</h2>{people}"
             f"<h2>Recent traffic (last {TRAFFIC_LIMIT})</h2>{msgs}</body></html>")
