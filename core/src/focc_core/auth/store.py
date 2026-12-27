@@ -64,6 +64,9 @@ CREATE TABLE IF NOT EXISTS join_codes (
   code_hash TEXT PRIMARY KEY, handle TEXT NOT NULL, scopes TEXT NOT NULL, created_by TEXT NOT NULL,
   created_at REAL NOT NULL, expires_at REAL NOT NULL, used_at REAL
 );
+CREATE TABLE IF NOT EXISTS pub_stars (
+  handle TEXT NOT NULL, url TEXT NOT NULL, created_at REAL NOT NULL, PRIMARY KEY (handle, url)
+);
 CREATE TABLE IF NOT EXISTS auth_audit (
   at REAL NOT NULL, event TEXT NOT NULL, who TEXT, detail TEXT
 );
@@ -552,5 +555,21 @@ class AgentMixin:
         return self._agent(r) if r else None
 
 
-class AuthStore(PersonTokenMixin, AgentMixin, _AuthStoreBase):
+class PubStarMixin:
+    """Which published pages a person starred. Private to that person; the caller checks that they may see the page."""
+
+    def star(self, handle: str, url: str) -> None:
+        with self._c() as c:
+            c.execute("INSERT OR IGNORE INTO pub_stars(handle,url,created_at) VALUES (?,?,?)", (handle, url, self.now()))
+
+    def unstar(self, handle: str, url: str) -> None:
+        with self._c() as c:
+            c.execute("DELETE FROM pub_stars WHERE handle=? AND url=?", (handle, url))
+
+    def stars(self, handle: str) -> set[str]:
+        with self._c() as c:
+            return {r["url"] for r in c.execute("SELECT url FROM pub_stars WHERE handle=?", (handle,))}
+
+
+class AuthStore(PersonTokenMixin, AgentMixin, PubStarMixin, _AuthStoreBase):
     pass
