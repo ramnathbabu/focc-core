@@ -2519,6 +2519,18 @@ def desk_observe_traffic(request: Request, since: str | None = None, handle: str
         c.close()
 
 
+@app.get("/desk/observe/noise")
+def desk_observe_noise(request: Request, days: int = observe_mod.NOISE_DEFAULT_DAYS):
+    _desk_guard(request)
+    c = _conn()
+    try:
+        return observe_mod.noise(c, days)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        c.close()
+
+
 def _must_stay_enabled(conn, handle: str) -> bool:
     """The Desk's own sender and every coordinator: with one of them off, Desk answers or agent questions stop arriving."""
     return handle in (DESK_SENDER, "console/admin") or _is_cos(handle) or directory.is_coordinator(conn, handle)

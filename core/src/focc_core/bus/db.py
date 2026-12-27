@@ -113,4 +113,6 @@ def init_db(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE messages ADD COLUMN last_repeat_at TEXT")
     if "kind" not in mcols:
         conn.execute("ALTER TABLE messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'ask'")
+    if "to_all" not in mcols:            # 1 = addressed to 'all'; to_handles only keeps the handles that expanded to
+        conn.execute("ALTER TABLE messages ADD COLUMN to_all INTEGER NOT NULL DEFAULT 0")
     conn.commit()

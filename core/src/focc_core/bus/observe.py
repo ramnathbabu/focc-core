@@ -6,9 +6,15 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 
 from focc_core.bus import directory
+from focc_core.bus.mailbox import WAKES_SQL
 
 TRAFFIC_DEFAULT_LIMIT = 50
 TRAFFIC_MAX_LIMIT = 200
+NOISE_DEFAULT_DAYS = 7
+NOISE_MAX_DAYS = 30
+NOISE_TOP = 10
+NOISY_SENT_PER_DAY = 50           # a sender is flagged when its busiest day reaches this
+WIDE_BROADCAST_RECIPIENTS = 10    # a broadcast, or an ask to 'all', is flagged when it reached this many recipients
 
 
 def _now(now: datetime | None) -> datetime:
@@ -66,3 +72,62 @@ def traffic(conn: sqlite3.Connection, since: str | None = None, handle: str | No
     return [{"id": r["id"], "created": r["created"], "from": r["from_handle"], "to": _loads(r["to_handles"]),
              "cc": _loads(r["cc_handles"]), "kind": r["kind"], "subject": r["subject"],
              "in_reply_to": r["in_reply_to"], "receipts": rec.get(r["id"], [])} for r in rows]
+
+
+def noise(conn: sqlite3.Connection, days: int = NOISE_DEFAULT_DAYS, now: datetime | None = None) -> dict:
+    """Who sends how much and who gets woken by it, per handle and UTC day (today included, oldest first).
+
+    sent = messages stored; repeats = identical unread re-sends the bus folded into an earlier message (they wake nobody,
+    but the sender still made the call), counted on the day of that message; woken = receipts of messages that wake,
+    by the same rule as the inbox's wake_only. Only handles with something in the window are listed. The body column is
+    never selected; the only free text is the shortened subject of the widest broadcasts. Those include asks addressed to
+    'all' (To or Cc), which wake as many handles as a broadcast; `kind` tells them apart."""
+    if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= NOISE_MAX_DAYS:
+        raise ValueError(f"days must be 1 to {NOISE_MAX_DAYS}")
+    today = _now(now).astimezone(timezone.utc).date()
+    dates = [(today - timedelta(days=i)).isoformat() for i in range(days - 1, -1, -1)]
+    window = (dates[0], (today + timedelta(days=1)).isoformat())
+    cells: dict[str, dict[str, dict]] = {}
+
+    def add(handle: str, day: str, **counts) -> None:
+        by_day = cells.setdefault(handle, {d: {"sent": 0, "repeats": 0, "woken": 0, "cards_filed": 0} for d in dates})
+        if day in by_day:                    # a timestamp that is not a date cannot break the page
+            for k, n in counts.items():
+                by_day[day][k] += n
+
+    for r in conn.execute(
+            "SELECT from_handle AS h, substr(created,1,10) AS d, COUNT(*) AS n, SUM(MAX(COALESCE(repeat_count,1),1) - 1) AS again "
+            "FROM messages WHERE created >= ? AND created < ? GROUP BY h, d", window):
+        add(r["h"], r["d"], sent=r["n"], repeats=r["again"])
+    for r in conn.execute(
+            "SELECT x.handle AS h, substr(m.created,1,10) AS d, COUNT(*) AS n FROM receipts x JOIN messages m ON m.id = x.msg_id "
+            f"WHERE {WAKES_SQL} AND m.created >= ? AND m.created < ? GROUP BY h, d", window):
+        add(r["h"], r["d"], woken=r["n"])
+    for r in conn.execute("SELECT from_handle AS h, substr(created_at,1,10) AS d, COUNT(*) AS n FROM asks "
+                          "WHERE created_at >= ? AND created_at < ? GROUP BY h, d", window):
+        add(r["h"], r["d"], cards_filed=r["n"])
+    reach = {r["h"]: (r["n"], r["w"]) for r in conn.execute(
+        f"SELECT m.from_handle AS h, COUNT(*) AS n, SUM(CASE WHEN {WAKES_SQL} THEN 1 ELSE 0 END) AS w "
+        "FROM receipts x JOIN messages m ON m.id = x.msg_id WHERE m.created >= ? AND m.created < ? GROUP BY h", window)}
+
+    agents, senders = [], []
+    for h, by_day in cells.items():
+        totals = {k: sum(c[k] for c in by_day.values()) for k in ("sent", "repeats", "woken", "cards_filed")}
+        agents.append({"handle": h, "days": [{"date": d, **by_day[d]} for d in dates], "totals": totals})
+        per_day = [c["sent"] + c["repeats"] for c in by_day.values() if c["sent"]]
+        if per_day:
+            recipients, wakes = reach.get(h, (0, 0))
+            senders.append({"handle": h, "sent": totals["sent"], "repeats": totals["repeats"], "total": sum(per_day),
+                            "active_days": len(per_day), "avg_per_active_day": round(sum(per_day) / len(per_day), 1),
+                            "busiest_day": max(per_day), "recipients": recipients, "wakes_caused": wakes,
+                            "flagged": max(per_day) >= NOISY_SENT_PER_DAY})
+    agents.sort(key=lambda a: (-a["totals"]["woken"], -a["totals"]["sent"], a["handle"]))
+    senders.sort(key=lambda s: (-s["total"], -s["recipients"], s["handle"]))
+    wide = [{"id": r["id"], "created": r["created"], "from": r["from_handle"], "kind": r["kind"], "recipients": r["n"],
+             "subject": r["subject"], "flagged": r["n"] >= WIDE_BROADCAST_RECIPIENTS} for r in conn.execute(
+        "SELECT m.id, m.created, m.from_handle, m.kind, substr(m.subject,1,120) AS subject, COUNT(x.handle) AS n "
+        "FROM messages m LEFT JOIN receipts x ON x.msg_id = m.id WHERE (m.kind = 'broadcast' OR (m.kind = 'ask' AND m.to_all)) "
+        "AND m.created >= ? AND m.created < ? "
+        "GROUP BY m.id ORDER BY n DESC, m.created DESC, m.id LIMIT ?", (*window, NOISE_TOP))]
+    return {"days": dates, "agents": agents, "noisy_senders": senders[:NOISE_TOP], "wide_broadcasts": wide,
+            "thresholds": {"sent_per_day": NOISY_SENT_PER_DAY, "broadcast_recipients": WIDE_BROADCAST_RECIPIENTS}}

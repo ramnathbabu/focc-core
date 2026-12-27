@@ -22,6 +22,7 @@ def normalise_subject(subject: str | None) -> str:
 
 
 KINDS = ("ask", "fyi", "broadcast")
+WAKES_SQL = "m.kind != 'fyi'"            # which messages wake a recipient (m = messages); an fyi never does
 
 
 _MERGE_PREFIX = re.compile(r"^\[merged x\d+; latest at [^\]]*\]\n")
@@ -86,10 +87,10 @@ def send(conn: sqlite3.Connection, *, frm: str, to: list[str], cc: list[str],
     conn.execute(
         """INSERT INTO messages
              (id, created, from_handle, to_handles, cc_handles, subject, body,
-              in_reply_to, project, perspective, kind)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+              in_reply_to, project, perspective, kind, to_all)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
         (mid, ts, frm, json.dumps(to_h), json.dumps(cc_h), subject, body,
-         in_reply_to, project, perspective, kind),
+         in_reply_to, project, perspective, kind, int("all" in to or "all" in cc)),
     )
     for handle, role in recips:
         conn.execute(
@@ -120,8 +121,8 @@ def get_inbox(conn: sqlite3.Connection, handle: str,
         where.append("m.created > ?"); params.append(since)
     if kind:
         where.append("m.kind=?"); params.append(kind)
-    if wake_only:                       # fyi never wakes
-        where.append("m.kind != 'fyi'")
+    if wake_only:
+        where.append(WAKES_SQL)
     if q:
         where.append("(m.subject LIKE ? OR m.body LIKE ?)")
         params += [f"%{q}%", f"%{q}%"]

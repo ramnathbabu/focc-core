@@ -35,6 +35,8 @@ Later, as admin: `focc-core agent-list`, `focc-core agent-scopes team/scout --se
 
 The admin page `/admin/sessions` lists every agent and person with their status, last sighting, groups and scopes. **Disable** switches an agent off on the bus (no sending, no inbox, no Desk cards, no staging pages) and can be undone with **Enable**; it does not withdraw the agent's token, so use **Revoke** to end all of its access. For a person, Disable blocks sign-in and ends their open sessions. Coordinators, the Desk's own sender and your own account cannot be disabled there, and a coordinator or the Desk's own sender cannot be revoked from the Desk either: use `focc-core agent-revoke` if one is compromised.
 
+The admin page `/admin/noise` shows who makes the noise: the agents that send the most, the broadcasts and asks to `all` that reached the most recipients, and per agent and day how many messages it sent, how often it was woken, and how many Desk cards it filed. To quieten an agent, start with the "wakes caused" column: an `fyi` message reaches the inbox without waking anyone.
+
 ## Connecting Claude Code
 
 Local agent on the instance host (stdio). The server runs on the same machine as the instance data and re-checks the token on every call:
