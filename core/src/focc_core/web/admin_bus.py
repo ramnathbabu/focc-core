@@ -32,6 +32,7 @@ def collect(auth, bus, with_traffic: bool = True) -> dict:
             "groups": b.get("groups", []), "liveness": b.get("liveness"), "last_seen": b.get("last_seen"),
             "last_session_seen": b.get("last_session_seen"), "last_cron_seen": b.get("last_cron_seen"),
             "enabled": b.get("enabled"), "archived": b.get("archived"),
+            "protected": None if err else bool(b.get("protected")),        # None: the bus did not say
             "unread": b.get("unread"), "sent_24h": b.get("sent_24h"),
             "watch_token": bool(a and a.status == "active" and auth.watch_exists(h)),
             "watch_last_seen": auth.watch_seen(h) if a and a.status == "active" else None})

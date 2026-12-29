@@ -21,11 +21,11 @@ def collect(auth, bus) -> dict:
         live = [{"last_session_seen": a["last_session_seen"], "last_cron_seen": a["last_cron_seen"]}] \
             if a["liveness"] == "live" else []
         rows.append({"handle": a["handle"], "kind": "agent", "role": None, "status": a["status"], "enabled": a["enabled"],
-                     "archived": bool(a["archived"]), "last_seen": a["last_seen"], "liveness": a["liveness"],
+                     "protected": a["protected"], "archived": bool(a["archived"]), "last_seen": a["last_seen"], "liveness": a["liveness"],
                      "groups": a["groups"], "scopes": a["scopes"], "live_sessions": live})
     for p in auth.list_users():
         rows.append({"handle": p["handle"], "kind": "person", "role": p["role"], "status": p["status"], "enabled": None,
-                     "archived": False, "last_seen": _iso(p["last_login_at"]), "liveness": None,
+                     "protected": False, "archived": False, "last_seen": _iso(p["last_login_at"]), "liveness": None,
                      "groups": [], "scopes": p["scopes"], "live_sessions": []})
     return {"sessions": rows, "groups": d["groups"], "bus_error": d["bus_error"]}
 
@@ -42,11 +42,13 @@ def _actions(row: dict, me: str) -> str:
         on = row["status"] == "active"
         return _button(row, "toggle", "Disable" if on else "Enable", not on)
     out = []
-    if row["enabled"]:
+    if row["protected"]:                     # a coordinator or the Desk's own sender: neither control belongs on a page
+        out.append("protected")
+    elif row["enabled"]:
         out.append(_button(row, "toggle", "Disable", False))
     elif row["enabled"] is False and row["status"] in (None, "active"):      # None: on the bus, not in the agent registry
         out.append(_button(row, "toggle", "Enable", True))
-    if row["status"] == "active":
+    if row["protected"] is False and row["status"] == "active":
         out.append(_button(row, "revoke", "Revoke"))
     return " ".join(out) or "-"
 
@@ -82,7 +84,9 @@ document.querySelectorAll('[data-act]').forEach(b=>b.onclick=async()=>{
 
 def render(data: dict, org: str, me: str, csrf: str) -> str:
     def enabled(r):
-        return "-" if r["enabled"] is None else "yes" if r["enabled"] else "no"
+        if r["enabled"] is None:
+            return "-"
+        return "yes" if r["enabled"] else "no, token still valid" if r["status"] == "active" else "no"
 
     def table(kind):
         return _table(
@@ -101,6 +105,7 @@ def render(data: dict, org: str, me: str, csrf: str) -> str:
             f"<a href=/admin/sessions>Refresh</a></p>"
             f"<h1>Sessions &amp; groups</h1><p class=dim>Disable switches an agent off on the bus and can be undone; its token "
             f"stays valid, so use Revoke to end all of its access. Disabling a person blocks sign-in and signs them out. "
+            f"A protected agent is a coordinator or the Desk's own sender: revoke one with the CLI (<code>focc-core agent-revoke</code>). "
             f"Message bodies are never shown.</p>{note}<p id=msg class=err role=alert hidden></p>"
             f"<h2>Agents</h2>{table('agent')}<h2>People</h2>{table('person')}<h2>Groups</h2>{groups}"
             f"{_SCRIPT % json.dumps(csrf)}</body></html>")

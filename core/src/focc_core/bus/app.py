@@ -2503,7 +2503,7 @@ def desk_observe_sessions(request: Request):
     _desk_guard(request)
     c = _conn()
     try:
-        return {"sessions": observe_mod.sessions(c)}
+        return {"sessions": [{**x, "protected": _must_stay_enabled(c, x["handle"])} for x in observe_mod.sessions(c)]}
     finally:
         c.close()
 

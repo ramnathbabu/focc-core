@@ -670,8 +670,8 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
 
     @app.post("/api/admin/sessions/{handle:path}/enabled")
     async def admin_session_enabled(request: Request, handle: str):
-        """Switch an agent (on the bus) or a person (their sign-in) on or off. `kind` is optional; the page always sends it,
-        so an agent that registered on the bus under a person's handle can never be mistaken for that person."""
+        """Switch an agent (on the bus) or a person (their sign-in) on or off. `kind` is optional and the page always sends it.
+        Without it, a handle that is both a person and an agent means the person."""
         u = _admin(request)
         if u is None:
             return JSONResponse({"error": "admin only"}, status_code=403, headers=NO_CACHE)

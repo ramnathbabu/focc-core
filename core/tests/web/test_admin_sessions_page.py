@@ -11,7 +11,8 @@ from focc_core.web.app import create_app
 PW = "correct horse battery"
 BODY = "ZQ-DISTINCT-BODY-8812"
 XSS = "<img src=x onerror=alert(1)>"
-FIELDS = {"handle", "kind", "role", "status", "enabled", "archived", "last_seen", "liveness", "groups", "scopes", "live_sessions"}
+QUOTE = "x' data-act='revoke' onclick='alert(1)\"><script>alert(2)</script>"       # tries to leave the data-handle attribute
+FIELDS = {"handle", "kind", "role", "status", "enabled", "protected", "archived", "last_seen", "liveness", "groups", "scopes", "live_sessions"}
 
 
 def _row(handle, **kw):
@@ -23,7 +24,7 @@ class Bus:
     """Fake bus: records every call and answers the toggle like the real route."""
 
     def __init__(self):
-        self.calls, self.toggle_reply, self.down = [], None, False
+        self.calls, self.toggle_reply, self.down, self.off = [], None, False, set()
 
     def __call__(self, method, url, headers, body):
         self.calls.append((method, url, dict(headers), body))
@@ -31,8 +32,9 @@ class Bus:
             return 503, {"detail": "down"}
         if url.endswith("/desk/observe/sessions"):
             t = "2026-12-01T00:00:00+00:00"
-            return 200, {"sessions": [_row("team/bot", liveness="live", last_seen=t, last_session_seen=t),
-                                      _row("team/off", enabled=False), _row("team/gone", enabled=False), _row(XSS), _row("ann")]}
+            return 200, {"sessions": [_row("team/bot", enabled="team/bot" not in self.off, liveness="live", last_seen=t, last_session_seen=t),
+                                      _row("team/off", enabled=False), _row("team/gone", enabled=False), _row(XSS), _row(QUOTE), _row("ann"),
+                                      _row("team/lead", protected=True)]}
         if url.endswith("/desk/session-enabled"):
             return self.toggle_reply or (200, {"ok": True, **body})
         return 200, {}
@@ -53,7 +55,7 @@ def env(tmp_path):
     bus = Bus()
     app = create_app(s, auth=auth, bus_transport=bus)
     sv = app.state.service
-    for h in ("team/bot", "team/gone", "team/new"):
+    for h in ("team/bot", "team/gone", "team/new", "team/lead"):
         sv.enroll_request(sv.invite(h, ["bus:read"], "olive"))
         if h != "team/new":
             sv.approve(h, "olive")
@@ -143,6 +145,8 @@ def test_toggle_needs_the_csrf_token(env):
     for bad in ("", "wrong"):
         c.headers["X-CSRF-Token"] = bad
         assert toggle(c, "team/bot", False).status_code == 403 and toggle(c, "ann", False).status_code == 403
+        assert c.post("/api/admin/agents/team/bot/revoke", json={}).status_code == 403
+    assert env.auth.agent_get("team/bot").status == "active"
     assert not env.bus.toggles() and env.auth.login("ann", PW)
 
 
@@ -209,12 +213,34 @@ def test_revoke_button_uses_existing_endpoint(env):
     assert not button(c.get("/admin/sessions").text, "team/bot", "revoke")
 
 
+def test_protected_agents_have_no_disable_or_revoke(env):
+    c = login(env, "olive")
+    page, rows = c.get("/admin/sessions").text, c.get("/api/admin/sessions").json()["sessions"]
+    assert [r["handle"] for r in rows if r["protected"]] == ["team/lead"]
+    assert not button(page, "team/lead", "revoke") and not button(page, "team/lead", "toggle") and "<td>protected</td>" in page
+    env.bus.down = True                                            # nobody can say who is protected: no Revoke at all
+    assert "data-act='revoke' data-kind" not in c.get("/admin/sessions").text
+
+
+def test_hostile_handles_stay_inside_their_attribute(env):
+    page = login(env, "olive").get("/admin/sessions").text
+    assert QUOTE not in page and "<script>alert(2)" not in page and "onclick='alert" not in page
+    assert "data-handle='x&#x27; data-act=&#x27;revoke&#x27; onclick=&#x27;alert(1)&quot;&gt;&lt;script&gt;alert(2)&lt;/script&gt;'" in page
+
+
+def test_a_disabled_agent_is_marked_as_still_holding_a_token(env):
+    c = login(env, "olive")
+    assert "token still valid</td>" not in c.get("/admin/sessions").text        # team/off has none, team/gone is revoked
+    env.bus.off = {"team/bot"}
+    assert c.get("/admin/sessions").text.count("<td>no, token still valid</td>") == 1
+
+
 def test_bus_down_degrades(env):
     env.bus.down = True
     c = login(env, "olive")
     r = c.get("/api/admin/sessions")
     assert r.status_code == 200 and "bus unavailable" in r.json()["bus_error"]
-    assert {x["handle"] for x in r.json()["sessions"]} == {"team/bot", "team/gone", "team/new", "olive", "ann", "vic"}
+    assert {x["handle"] for x in r.json()["sessions"]} == {"team/bot", "team/gone", "team/new", "team/lead", "olive", "ann", "vic"}
     page = c.get("/admin/sessions")
     assert page.status_code == 200 and "bus unavailable" in page.text and not button(page.text, "team/bot", "toggle")
 

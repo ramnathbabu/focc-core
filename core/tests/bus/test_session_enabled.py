@@ -53,3 +53,5 @@ def test_coordinators_and_the_desk_sender_cannot_be_disabled(desk):
     for h in (LEAD, desk.app.DESK_SENDER):
         assert post(desk.loop, h, False).status_code == 409 and directory.is_enabled(desk.conn, h)
     assert post(desk.loop, LEAD, True).status_code == 200
+    rows = desk.loop.get("/desk/observe/sessions", headers={"X-Desk-Secret": SECRET}).json()["sessions"]
+    assert {r["handle"]: r["protected"] for r in rows} == {A: False, LEAD: True, desk.app.DESK_SENDER: True}
