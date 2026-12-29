@@ -598,6 +598,15 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
             return JSONResponse({"error": "not allowed"}, status_code=403)
         return JSONResponse([service.public(a) for a in auth.agent_list()], headers=NO_CACHE)
 
+    async def _protected(handle: str) -> bool:
+        """Does the bus call this handle a coordinator or the Desk's own sender? No when the bus cannot say: cutting off a
+        leaked token must also work while the bus is down, and the Sessions page offers no Revoke then."""
+        try:
+            rows = (await asyncio.to_thread(bus.call, "GET", "/desk/observe/sessions", desk=True))["sessions"]
+            return any(x["handle"] == handle and x.get("protected") for x in rows)
+        except (agent_api.ToolError, KeyError, TypeError):
+            return False
+
     @app.post("/api/admin/agents/{handle:path}/{action}")
     async def admin_agent_action(request: Request, handle: str, action: str):
         u = _admin(request)
@@ -617,6 +626,8 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
             elif action == "scopes":
                 a = service.set_scopes(handle, body.get("scopes") or [], u.handle)
             elif action == "revoke":
+                if await _protected(handle):
+                    raise AuthError(f"{handle} is a coordinator or the Desk's own sender; revoke it with the CLI: focc-core agent-revoke")
                 service.revoke(handle, u.handle)
                 a = auth.agent_get(handle)
             else:

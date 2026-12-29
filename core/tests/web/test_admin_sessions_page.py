@@ -218,8 +218,18 @@ def test_protected_agents_have_no_disable_or_revoke(env):
     page, rows = c.get("/admin/sessions").text, c.get("/api/admin/sessions").json()["sessions"]
     assert [r["handle"] for r in rows if r["protected"]] == ["team/lead"]
     assert not button(page, "team/lead", "revoke") and not button(page, "team/lead", "toggle") and "<td>protected</td>" in page
+    r = c.post("/api/admin/agents/team/lead/revoke", json={})
+    assert r.status_code == 409 and "agent-revoke" in r.json()["error"]
+    assert env.auth.agent_get("team/lead").status == "active" and not [a for a in audit(env) if a["event"] == "agent-revoke"]
     env.bus.down = True                                            # nobody can say who is protected: no Revoke at all
     assert "data-act='revoke' data-kind" not in c.get("/admin/sessions").text
+
+
+def test_a_leaked_token_can_be_revoked_while_the_bus_is_down(env):
+    c = login(env, "olive")
+    env.bus.down = True
+    assert c.post("/api/admin/agents/team/bot/revoke", json={}).status_code == 200
+    assert env.auth.agent_get("team/bot").status == "revoked"
 
 
 def test_hostile_handles_stay_inside_their_attribute(env):

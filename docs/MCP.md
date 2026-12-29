@@ -33,7 +33,7 @@ Only an **admin** approves agents, grants or changes scopes, or revokes them. A 
 
 Later, as admin: `focc-core agent-list`, `focc-core agent-scopes team/scout --set bus:read,pub:read` (effective on the agent's next call), `focc-core agent-revoke team/scout` (the token stops working at once, and its bus identity is removed). The same actions exist over HTTP for admins: `POST /api/admin/agents/<handle>/approve|decline|scopes|revoke`.
 
-The admin page `/admin/sessions` lists every agent and person with their status, last sighting, groups and scopes. **Disable** switches an agent off on the bus (no sending, no inbox, no Desk cards, no staging pages) and can be undone with **Enable**; it does not withdraw the agent's token, so use **Revoke** to end all of its access. For a person, Disable blocks sign-in and ends their open sessions. Coordinators, the Desk's own sender and your own account cannot be disabled there, and the page offers no Revoke for a coordinator or the Desk's own sender: use `focc-core agent-revoke` if one is compromised.
+The admin page `/admin/sessions` lists every agent and person with their status, last sighting, groups and scopes. **Disable** switches an agent off on the bus (no sending, no inbox, no Desk cards, no staging pages) and can be undone with **Enable**; it does not withdraw the agent's token, so use **Revoke** to end all of its access. For a person, Disable blocks sign-in and ends their open sessions. Coordinators, the Desk's own sender and your own account cannot be disabled there, and a coordinator or the Desk's own sender cannot be revoked from the Desk either: use `focc-core agent-revoke` if one is compromised.
 
 ## Connecting Claude Code
 
