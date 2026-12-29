@@ -7,6 +7,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:                                # a pull request's own head: GitHub's test-merge commit carries an account name
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -19,5 +21,7 @@ jobs:
     needs: pytest
     steps:
       - uses: actions/checkout@v4
+        with:                                # a pull request's own head: GitHub's test-merge commit carries an account name
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Build, start the stack, check it, tear it down
         run: bash core/tests/docker/smoke.sh
