@@ -138,6 +138,18 @@ def test_asks_to_all_are_listed_with_the_broadcasts(conn):
     assert wide[-1]["id"] == cast
 
 
+def test_the_window_is_read_through_the_index(world):
+    seen = []
+    world.set_trace_callback(seen.append)
+    observe.noise(world, now=NOW)
+    world.set_trace_callback(None)
+    on_messages = [q for q in seen if "messages" in q]
+    assert len(on_messages) == 4
+    for q in on_messages:
+        plan = " | ".join(r["detail"] for r in world.execute("EXPLAIN QUERY PLAN " + q))
+        assert "SEARCH m" in plan and "idx_messages_created" in plan and "SCAN" not in plan, plan
+
+
 def test_noise_never_returns_bodies(world):
     _send(world, A, [B], subject="ASK-SUBJECT-IS-PRIVATE")
     out = json.dumps(observe.noise(world, now=NOW))

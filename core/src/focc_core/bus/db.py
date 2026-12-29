@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS agent_prefs (
   desk_notify INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS idx_receipts_inbox ON receipts(handle, state);
+CREATE INDEX IF NOT EXISTS idx_messages_created ON messages(created);
 CREATE TABLE IF NOT EXISTS perspectives (
   handle        TEXT PRIMARY KEY,
   project       TEXT NOT NULL,
@@ -113,6 +114,6 @@ def init_db(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE messages ADD COLUMN last_repeat_at TEXT")
     if "kind" not in mcols:
         conn.execute("ALTER TABLE messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'ask'")
-    if "to_all" not in mcols:            # 1 = addressed to 'all'; to_handles only keeps the handles that expanded to
+    if "to_all" not in mcols:            # 1 = addressed to 'all'. No backfill: to_handles only keeps the handles it expanded to
         conn.execute("ALTER TABLE messages ADD COLUMN to_all INTEGER NOT NULL DEFAULT 0")
     conn.commit()

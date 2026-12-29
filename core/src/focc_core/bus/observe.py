@@ -87,6 +87,7 @@ def noise(conn: sqlite3.Connection, days: int = NOISE_DEFAULT_DAYS, now: datetim
     today = _now(now).astimezone(timezone.utc).date()
     dates = [(today - timedelta(days=i)).isoformat() for i in range(days - 1, -1, -1)]
     window = (dates[0], (today + timedelta(days=1)).isoformat())
+    # CROSS JOIN below keeps SQLite on the messages of the window (idx_messages_created) instead of reading every receipt
     cells: dict[str, dict[str, dict]] = {}
 
     def add(handle: str, day: str, **counts) -> None:
@@ -100,7 +101,7 @@ def noise(conn: sqlite3.Connection, days: int = NOISE_DEFAULT_DAYS, now: datetim
             "FROM messages WHERE created >= ? AND created < ? GROUP BY h, d", window):
         add(r["h"], r["d"], sent=r["n"], repeats=r["again"])
     for r in conn.execute(
-            "SELECT x.handle AS h, substr(m.created,1,10) AS d, COUNT(*) AS n FROM receipts x JOIN messages m ON m.id = x.msg_id "
+            "SELECT x.handle AS h, substr(m.created,1,10) AS d, COUNT(*) AS n FROM messages m CROSS JOIN receipts x ON x.msg_id = m.id "
             f"WHERE {WAKES_SQL} AND m.created >= ? AND m.created < ? GROUP BY h, d", window):
         add(r["h"], r["d"], woken=r["n"])
     for r in conn.execute("SELECT from_handle AS h, substr(created_at,1,10) AS d, COUNT(*) AS n FROM asks "
@@ -108,7 +109,7 @@ def noise(conn: sqlite3.Connection, days: int = NOISE_DEFAULT_DAYS, now: datetim
         add(r["h"], r["d"], cards_filed=r["n"])
     reach = {r["h"]: (r["n"], r["w"]) for r in conn.execute(
         f"SELECT m.from_handle AS h, COUNT(*) AS n, SUM(CASE WHEN {WAKES_SQL} THEN 1 ELSE 0 END) AS w "
-        "FROM receipts x JOIN messages m ON m.id = x.msg_id WHERE m.created >= ? AND m.created < ? GROUP BY h", window)}
+        "FROM messages m CROSS JOIN receipts x ON x.msg_id = m.id WHERE m.created >= ? AND m.created < ? GROUP BY h", window)}
 
     agents, senders = [], []
     for h, by_day in cells.items():
@@ -125,9 +126,9 @@ def noise(conn: sqlite3.Connection, days: int = NOISE_DEFAULT_DAYS, now: datetim
     senders.sort(key=lambda s: (-s["total"], -s["recipients"], s["handle"]))
     wide = [{"id": r["id"], "created": r["created"], "from": r["from_handle"], "kind": r["kind"], "recipients": r["n"],
              "subject": r["subject"], "flagged": r["n"] >= WIDE_BROADCAST_RECIPIENTS} for r in conn.execute(
-        "SELECT m.id, m.created, m.from_handle, m.kind, substr(m.subject,1,120) AS subject, COUNT(x.handle) AS n "
-        "FROM messages m LEFT JOIN receipts x ON x.msg_id = m.id WHERE (m.kind = 'broadcast' OR (m.kind = 'ask' AND m.to_all)) "
+        "SELECT m.id, m.created, m.from_handle, m.kind, substr(m.subject,1,120) AS subject, "
+        "(SELECT COUNT(*) FROM receipts x WHERE x.msg_id = m.id) AS n FROM messages m WHERE (m.kind = 'broadcast' OR (m.kind = 'ask' AND m.to_all)) "
         "AND m.created >= ? AND m.created < ? "
-        "GROUP BY m.id ORDER BY n DESC, m.created DESC, m.id LIMIT ?", (*window, NOISE_TOP))]
+        "ORDER BY n DESC, m.created DESC, m.id LIMIT ?", (*window, NOISE_TOP))]
     return {"days": dates, "agents": agents, "noisy_senders": senders[:NOISE_TOP], "wide_broadcasts": wide,
             "thresholds": {"sent_per_day": NOISY_SENT_PER_DAY, "broadcast_recipients": WIDE_BROADCAST_RECIPIENTS}}
