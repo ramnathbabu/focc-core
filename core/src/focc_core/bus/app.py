@@ -2503,7 +2503,7 @@ def desk_observe_sessions(request: Request):
     _desk_guard(request)
     c = _conn()
     try:
-        return {"sessions": observe_mod.sessions(c)}
+        return {"sessions": [{**x, "protected": _must_stay_enabled(c, x["handle"])} for x in observe_mod.sessions(c)]}
     finally:
         c.close()
 
@@ -2515,6 +2515,27 @@ def desk_observe_traffic(request: Request, since: str | None = None, handle: str
     c = _conn()
     try:
         return {"messages": observe_mod.traffic(c, since=since, handle=handle, limit=limit)}
+    finally:
+        c.close()
+
+
+def _must_stay_enabled(conn, handle: str) -> bool:
+    """The Desk's own sender and every coordinator: with one of them off, Desk answers or agent questions stop arriving."""
+    return handle in (DESK_SENDER, "console/admin") or _is_cos(handle) or directory.is_coordinator(conn, handle)
+
+
+@app.post("/desk/session-enabled")
+def desk_session_enabled(b: ToggleIn, request: Request):
+    """Switch a registered handle on or off for the Desk's Sessions page. The Desk checks that the person is an admin."""
+    _desk_guard(request)
+    c = _conn()
+    try:
+        if not c.execute("SELECT 1 FROM perspectives WHERE handle=?", (b.handle,)).fetchone():
+            raise HTTPException(status_code=404, detail=f"no such handle: {b.handle}")
+        if not b.enabled and _must_stay_enabled(c, b.handle):
+            raise HTTPException(status_code=409, detail=f"{b.handle} is a coordinator or the Desk's own sender; it cannot be disabled here")
+        directory.set_enabled(c, b.handle, b.enabled)
+        return {"ok": True, "handle": b.handle, "enabled": directory.is_enabled(c, b.handle)}
     finally:
         c.close()
 

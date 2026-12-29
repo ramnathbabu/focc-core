@@ -34,7 +34,7 @@ from focc_core.bus import asks as asks_mod
 from focc_core.pub_desk import PREVIEW_CSP, PubDesk, PubDeskError
 from focc_core.webhooks import WebhookService
 from focc_core.config import Settings
-from focc_core.web import admin_bus, pub_lib
+from focc_core.web import admin_bus, admin_sessions, pub_lib
 from focc_core.web.desk_client import BusDesk, DeskError, export_cards
 from focc_core.web.push import PushStore
 
@@ -598,6 +598,15 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
             return JSONResponse({"error": "not allowed"}, status_code=403)
         return JSONResponse([service.public(a) for a in auth.agent_list()], headers=NO_CACHE)
 
+    async def _protected(handle: str) -> bool:
+        """Does the bus call this handle a coordinator or the Desk's own sender? No when the bus cannot say: cutting off a
+        leaked token must also work while the bus is down, and the Sessions page offers no Revoke then."""
+        try:
+            rows = (await asyncio.to_thread(bus.call, "GET", "/desk/observe/sessions", desk=True))["sessions"]
+            return any(x["handle"] == handle and x.get("protected") for x in rows)
+        except (agent_api.ToolError, KeyError, TypeError):
+            return False
+
     @app.post("/api/admin/agents/{handle:path}/{action}")
     async def admin_agent_action(request: Request, handle: str, action: str):
         u = _admin(request)
@@ -617,6 +626,8 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
             elif action == "scopes":
                 a = service.set_scopes(handle, body.get("scopes") or [], u.handle)
             elif action == "revoke":
+                if await _protected(handle):
+                    raise AuthError(f"{handle} is a coordinator or the Desk's own sender; revoke it with the CLI: focc-core agent-revoke")
                 service.revoke(handle, u.handle)
                 a = auth.agent_get(handle)
             else:
@@ -653,6 +664,60 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
         if not _admin(request):
             return HTMLResponse("admin only", status_code=403, headers=NO_CACHE)
         return HTMLResponse(admin_bus.render(admin_bus.collect(auth, bus), s.org.name), headers=NO_CACHE)
+
+    @app.get("/api/admin/sessions")
+    def admin_sessions_json(request: Request):
+        if not _admin(request):
+            return JSONResponse({"error": "admin only"}, status_code=403, headers=NO_CACHE)
+        return JSONResponse(admin_sessions.collect(auth, bus), headers=NO_CACHE)
+
+    @app.get("/admin/sessions", response_class=HTMLResponse)
+    def admin_sessions_page(request: Request):
+        u = _admin(request)
+        if u is None:
+            return HTMLResponse("admin only", status_code=403, headers=NO_CACHE)
+        return HTMLResponse(admin_sessions.render(admin_sessions.collect(auth, bus), s.org.name, u.handle,
+                                                  request.state.session.csrf), headers=NO_CACHE)
+
+    @app.post("/api/admin/sessions/{handle:path}/enabled")
+    async def admin_session_enabled(request: Request, handle: str):
+        """Switch an agent (on the bus) or a person (their sign-in) on or off. `kind` is optional and the page always sends it.
+        Without it, a handle that is both a person and an agent means the person."""
+        u = _admin(request)
+        if u is None:
+            return JSONResponse({"error": "admin only"}, status_code=403, headers=NO_CACHE)
+
+        def refuse(status: int, msg: str) -> JSONResponse:
+            return JSONResponse({"error": msg}, status_code=status, headers=NO_CACHE)
+
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        on = body.get("enabled") if isinstance(body, dict) else None
+        if not isinstance(on, bool):
+            return refuse(400, "body must be {\"enabled\": true|false}")
+        kind = body.get("kind") or ("person" if any(p["handle"] == handle for p in auth.list_users()) else "agent")
+        if kind not in ("agent", "person"):
+            return refuse(400, "kind must be agent or person")
+        if kind == "person":
+            if handle == u.handle and not on:
+                return refuse(409, "you cannot disable your own account")
+            try:
+                auth.set_status(handle, "active" if on else "disabled")
+            except AuthError as e:
+                return refuse(404, str(e))
+        else:
+            known = auth.agent_get(handle)
+            if on and known is not None and known.status != "active":
+                return refuse(409, f"{handle} is {known.status}; only an approved agent can be enabled")
+            try:
+                await asyncio.to_thread(bus.call, "POST", "/desk/session-enabled", desk=True,
+                                        body={"handle": handle, "enabled": on})
+            except agent_api.ToolError as e:
+                return refuse(e.status if e.status in (404, 409) else 502, str(e.detail))
+        audit({"ts": time.time(), "event": "session-enable" if on else "session-disable", "user": u.handle, kind: handle})
+        return JSONResponse({"ok": True, "handle": handle, "kind": kind, "enabled": on}, headers=NO_CACHE)
 
     def _ts(t) -> str:
         return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if t else "never"
@@ -697,7 +762,7 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
                            f"<td>{e(', '.join(x['scopes']))}</td><td>{e(x['status'])}</td></tr>" for x in auth.list_users())
             users = (f"<h2>Users</h2><table><tr><th>handle<th>role<th>pages<th>status</tr>{rows}</table>"
                      "<p>Add users and set passwords with the focc-core CLI.</p>")
-        nav = "<a href=/desk>Desk</a> &middot; <a href=/admin>Bus admin</a>" if not u.is_viewer else "<a href=/pub/>Pages</a>"
+        nav = "<a href=/desk>Desk</a> &middot; <a href=/admin>Bus admin</a> &middot; <a href=/admin/sessions>Sessions</a>" if not u.is_viewer else "<a href=/pub/>Pages</a>"
         script = """<script>
 const csrf=%s;
 async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(b||{})});return [r.ok,await r.json()]}
