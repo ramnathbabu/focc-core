@@ -99,7 +99,7 @@ def render(data: dict, org: str) -> str:
     title = f"Bus admin - {_e(org)}"
     return (f"<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
             f"<meta name=color-scheme content='light dark'><title>{title}</title><style>{CSS}</style><body>"
-            f"<p><a href=/desk>Desk</a> &middot; <a href=/settings>Settings</a> &middot; <a href=/admin/sessions>Sessions</a> &middot; <a href=/admin>Refresh</a></p>"
+            f"<p><a href=/desk>Desk</a> &middot; <a href=/settings>Settings</a> &middot; <a href=/admin/sessions>Sessions</a> &middot; <a href=/admin/noise>Noise</a> &middot; <a href=/admin>Refresh</a></p>"
             f"<h1>Bus admin</h1><p class=dim>Read-only. Message bodies are never shown.</p>{note}"
             f"<h2>Agents</h2>{agents}<h2>Groups</h2>{groups}<h2>People</h2>{people}"
             f"<h2>Recent traffic (last {TRAFFIC_LIMIT})</h2>{msgs}</body></html>")

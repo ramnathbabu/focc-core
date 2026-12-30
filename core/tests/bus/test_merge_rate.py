@@ -131,8 +131,8 @@ def test_kind_migration_idempotent_on_legacy_table(tmp_path):
     c.execute("INSERT INTO messages (id,created,from_handle,to_handles) VALUES ('a','t','f','[]')")
     c.commit()
     db.init_db(c); db.init_db(c)
-    r = c.execute("SELECT kind, repeat_count FROM messages").fetchall()
-    assert [tuple(x) for x in r] == [("ask", 1)]
+    r = c.execute("SELECT kind, repeat_count, to_all FROM messages").fetchall()
+    assert [tuple(x) for x in r] == [("ask", 1, 0)]
 
 
 def test_same_subject_different_body_not_merged(pair):

@@ -34,7 +34,7 @@ from focc_core.bus import asks as asks_mod
 from focc_core.pub_desk import PREVIEW_CSP, PubDesk, PubDeskError
 from focc_core.webhooks import WebhookService
 from focc_core.config import Settings
-from focc_core.web import admin_bus, admin_sessions, pub_lib
+from focc_core.web import admin_bus, admin_noise, admin_sessions, pub_lib
 from focc_core.web.desk_client import BusDesk, DeskError, export_cards
 from focc_core.web.push import PushStore
 
@@ -664,6 +664,24 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
         if not _admin(request):
             return HTMLResponse("admin only", status_code=403, headers=NO_CACHE)
         return HTMLResponse(admin_bus.render(admin_bus.collect(auth, bus), s.org.name), headers=NO_CACHE)
+
+    @app.get("/api/admin/noise")
+    def admin_noise_json(request: Request, days: str = str(admin_noise.DEFAULT_DAYS)):
+        if not _admin(request):
+            return JSONResponse({"error": "admin only"}, status_code=403, headers=NO_CACHE)
+        n = admin_noise.parse_days(days)
+        if n is None:
+            return JSONResponse({"error": admin_noise.BAD_DAYS}, status_code=400, headers=NO_CACHE)
+        return JSONResponse(admin_noise.collect(bus, n), headers=NO_CACHE)
+
+    @app.get("/admin/noise", response_class=HTMLResponse)
+    def admin_noise_page(request: Request, days: str = str(admin_noise.DEFAULT_DAYS)):
+        if not _admin(request):
+            return HTMLResponse("admin only", status_code=403, headers=NO_CACHE)
+        n = admin_noise.parse_days(days)
+        if n is None:
+            return HTMLResponse(admin_noise.BAD_DAYS, status_code=400, headers=NO_CACHE)
+        return HTMLResponse(admin_noise.render(admin_noise.collect(bus, n), s.org.name, n), headers=NO_CACHE)
 
     @app.get("/api/admin/sessions")
     def admin_sessions_json(request: Request):
