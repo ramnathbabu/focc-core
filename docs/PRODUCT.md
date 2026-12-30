@@ -14,7 +14,7 @@ For now both live in one repository; they are meant to be split into two reposit
 
 A viewer carries one or more page scopes on their user record (`--scope /pub/carol/`, repeatable; a scope is `/pub/<name>/...` ending in a slash). They can GET pages whose path sits under a scope; everything else, including the Desk, the bus, settings, other pages and every write except sign-out, answers **404** (not 403), so the page list does not leak. Their page list, its search and its recently changed list show only their scopes, and they cannot star pages (a star is a write). A viewer without a scope is refused at creation. Read-only API tokens (partner fleets) are separate and see all GET endpoints.
 
-Admin and core users also get `/activity`: how many messages, Desk cards and decisions there were per day, by people and by agents. A core user's numbers leave out admin cards, which that user cannot see on the Desk either.
+Admin and core users also get `/activity`: how many messages, Desk cards and decisions there were per day, by people and by agents. A core user's numbers leave out admin cards, which that user cannot see on the Desk either. Message counts are for the whole instance, whoever looks (counts only).
 
 The instance config declares the roster (handles, roles, scopes only; no emails or passwords):
 

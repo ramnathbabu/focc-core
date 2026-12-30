@@ -175,9 +175,12 @@ def activity(conn: sqlite3.Connection, days: int = ACTIVITY_DAYS[0], venture: st
     add("cards_filed", conn.execute(f"SELECT from_handle AS h, substr(created_at,1,10) AS d, COUNT(*) AS n FROM asks "
                                     f"WHERE {where} AND created_at >= ? AND created_at < ? GROUP BY h, d", (*args, *window)))
     at = "json_extract(data,'$.answer.answered_at')"
+    # Answering stamps updated_at too and nothing ever sets it back, so updated_at >= ? drops no answer of the window: it only
+    # lets SQLite skip the older cards by index (idx_asks_state_updated). answered_at still decides.
     for name, who in (("cards_answered", "from_handle"), ("decisions", "json_extract(data,'$.answer.actor')")):
         add(name, conn.execute(f"SELECT {who} AS h, substr({at},1,10) AS d, COUNT(*) AS n FROM asks "
-                               f"WHERE {where} AND state='answered' AND {at} >= ? AND {at} < ? GROUP BY h, d", (*args, *window)))
+                               f"WHERE {where} AND state='answered' AND updated_at >= ? AND {at} >= ? AND {at} < ? GROUP BY h, d",
+                               (*args, window[0], *window)))
     return {"days": dates, "venture": venture, "ventures": ventures, "messages_filtered": False, "decisions_counted": "answered",
             "series": {k: [{"date": d, **v[d]} for d in dates] for k, v in series.items()},
             "totals": {k: {c: sum(x[c] for x in v.values()) for c in ("human", "agent")} for k, v in series.items()}}

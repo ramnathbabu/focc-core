@@ -77,6 +77,48 @@ def test_only_an_admins_numbers_include_admin_cards(env):
     assert ["include_admin" in q for _, q, _ in env.calls] == [True, False, False]
 
 
+def test_a_core_users_totals_exclude_admin_cards_end_to_end(tmp_path, monkeypatch):
+    """Real Desk, real bus route, real database: only the network between them is replaced."""
+    from focc_core.bus import app as busapp, asks, db, mailbox
+    from tests.bus.test_asks import GOOD
+    s = config.build({"paths": {"data_root": str(tmp_path)}, "auth": {"cookie_secure": False}}, env={})
+    secret = s.secret("desk-secret")
+    secret.parent.mkdir(parents=True, exist_ok=True)
+    secret.write_text("test-desk-secret\n")
+    monkeypatch.setenv("BUSD_DESK_SECRET", str(secret))
+    monkeypatch.setattr(db, "DEFAULT_DB", str(s.paths.db))
+    bus = TestClient(busapp.app, client=("127.0.0.1", 5000))
+
+    def to_bus(method, url, headers, body):
+        u = urlsplit(url)
+        r = bus.request(method, u.path + (f"?{u.query}" if u.query else ""), headers=headers, json=body)
+        return r.status_code, r.json()
+    auth = AuthStore(tmp_path / "auth.db")
+    for h, role in (("olive", "admin"), ("ann", "core")):
+        auth.add_user(h, h, role, PW)
+    conn = busapp._conn()
+    for venture, klass in (("team-b", "team"), ("secret-deal", "admin"), ("secret-deal", "admin")):
+        rec, _ = asks.create(conn, "acme/alpha", {**GOOD, "venture": venture, "class": klass})
+        asks.act(conn, {"ask_id": rec["ask_id"], "action": "answer", "option": "A", "answered_by": "olive"})
+    mailbox.send(conn, frm="acme/alpha", to=["acme/beta"], cc=[], subject="s", body=BODY)
+    conn.close()
+    e = type("E", (), {"app": create_app(s, auth=auth, bus_transport=to_bus)})
+    admin, core = login(e, "olive"), login(e, "ann")
+    a, c = (x.get("/api/activity.json").json() for x in (admin, core))
+    assert a["bus_error"] is None and c["bus_error"] is None
+
+    def both(d, k):
+        return sum(d["totals"][k].values())
+    cards = ("cards_filed", "cards_answered", "decisions")
+    assert [both(a, k) for k in cards] == [3, 3, 3] and [both(c, k) for k in cards] == [1, 1, 1]
+    assert both(a, "messages") == both(c, "messages") == 1                          # messages are counted for the whole instance
+    assert a["ventures"] == ["secret-deal", "team-b"] and c["ventures"] == ["team-b"]
+    assert "secret-deal" in admin.get("/activity").text and "secret-deal" not in core.get("/activity").text
+    asked = core.get("/api/activity.json", params={"venture": "secret-deal", "include_admin": "1"}).json()
+    assert [both(asked, k) for k in cards] == [0, 0, 0]
+    assert "all traffic, by sender" in core.get("/activity").text
+
+
 def test_activity_page_has_inline_svg_and_no_external_urls(env):
     c = login(env, "ann")
     r = c.get("/activity")

@@ -8,7 +8,7 @@ from focc_core.web.admin_bus import CSS, _e, _table
 
 DAYS = (30, 90)
 BAD_DAYS = "days must be 30 or 90"
-SERIES = (("messages", "Messages", "by sender"), ("cards_filed", "Desk cards filed", "by who filed them"),
+SERIES = (("messages", "Messages", "all traffic, by sender"), ("cards_filed", "Desk cards filed", "by who filed them"),
           ("cards_answered", "Desk cards answered", "by who filed them"), ("decisions", "Decisions", "by who answered the card"))
 _ZERO = {"human": 0, "agent": 0}
 _EMPTY = {"days": [], "venture": None, "ventures": [], "messages_filtered": False, "decisions_counted": "answered",
