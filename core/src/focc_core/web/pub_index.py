@@ -116,7 +116,7 @@ def render(data: dict, org: str, *, stars: set[str] = frozenset(), q: str = "", 
     empty = "<p>Nothing published yet.</p>" if not data["total"] else ""
     lists = (section("Starred", data["starred"]) + section("Recently changed", data["recent"])
              + "".join(section(k.capitalize(), v) for k, v in data["shelves"]) + section("Archived", data["archived"], " class=old"))
-    script = _LIVE + (_STAR % json.dumps(csrf) if csrf is not None else "")
+    script = _LIVE + (_STAR % json.dumps(csrf).replace("<", "\\u003c") if csrf is not None else "")
     return (f"<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
             f"<meta name=color-scheme content='light dark'><title>Pages - {_e(org)}</title><style>{CSS}{_STYLE}</style><body>"
             f"{'<p><a href=/desk>Desk</a></p>' if desk_link else ''}<h1>Published pages</h1>"

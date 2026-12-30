@@ -847,7 +847,7 @@ document.querySelectorAll('[data-revoke]').forEach(b=>b.onclick=async()=>{const 
         if not isinstance(url, str) or not url:
             return JSONResponse({"error": "body must be {\"url\": \"/pub/<agent>/<bundle>/\"}"}, status_code=400, headers=NO_CACHE)
         if action == "star":
-            if not any(r["url"] == url and not r["archived"] for r in _rows(request, "archived,scratch")):
+            if (u.is_viewer and not u.may_view(url)) or not pub_lib.is_current(url):
                 return JSONResponse({"error": "no such page"}, status_code=404, headers=NO_CACHE)
             auth.star(u.handle, url)
         elif url in auth.stars(u.handle):                    # also when the page is gone or archived by now

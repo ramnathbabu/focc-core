@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from focc_core import config
 from focc_core.auth.store import AuthStore
+from focc_core.web import pub_lib
 from focc_core.web.app import create_app
 
 PW = "correct horse battery"
@@ -163,6 +164,32 @@ def test_star_refuses_unknown_or_out_of_scope_url(library):
     answers = {(r.status_code, r.text) for r in (star(vic, u) for u in ("/pub/agent-a/svc/", "/pub/agent-b/rep/", "/pub/agent-b/nope/"))}
     assert len(answers) == 1 and answers.pop()[0] == 404
     assert library.auth.stars("ann") == library.auth.stars("vic") == set()
+
+
+def test_starring_accepts_exactly_the_pages_the_index_lists(library):
+    (library.root / "agent-a" / "link").symlink_to(library.root / "agent-a" / "svc", target_is_directory=True)
+    (library.root / "linked").symlink_to(library.root / "agent-b", target_is_directory=True)
+    page(library, ".hidden", "p")
+    page(library, "agent-a", "draft", current=None)
+    listed = {i["url"] for i in pub_lib.scan(include_archived=True) if not i["archived"]}
+    assert len(listed) == 6
+    tried = listed | {f"/pub/{a}/{b}/" for a in ("agent-a", "agent-b", ".hidden", "linked", "..", ".", "") for b in
+                      ("svc", "rep", "old", "link", "draft", "p", "..", ".", "")} | {
+        "/pub/agent-a/svc", "/pub/agent-a/svc/x/", "//pub/agent-a/svc/", "/pub/agent-a/../agent-a/svc/", "/PUB/agent-a/svc/", "/pub/agent-a/svc/?a=1"}
+    assert {u for u in tried if pub_lib.is_current(u)} == listed
+
+
+def test_a_star_reads_one_page_not_the_whole_library(library, monkeypatch):
+    c = login(library, "ann")
+    monkeypatch.setattr(pub_lib, "scan", lambda *a, **k: pytest.fail("read the whole library"))
+    assert star(c, "/pub/agent-b/junk/").status_code == 200 and star(c, "/pub/agent-b/nope/").status_code == 404
+
+
+def test_a_viewer_never_sees_stars_even_from_an_earlier_role(library):
+    for u in ("agent-a/svc", "agent-b/rep"):
+        library.auth.star("vic", f"/pub/{u}/")                    # e.g. a core user who became a viewer
+    s = show(login(library, "vic"), "?archived=1&scratch=1")
+    assert "Starred" not in s and s["Recently changed"] == ["old", "run", "svc"]
 
 
 @pytest.mark.parametrize("q, found", [("numbers", {"rep"}), ("BUS LIVES", {"svc"}), ("Team/Ops", {"svc"}), ("agent-a", {"svc", "run"}),

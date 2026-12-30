@@ -508,6 +508,22 @@ def scan(include_archived: bool = False) -> list[dict]:
     return out
 
 
+def is_current(url: str) -> bool:
+    """Is this the index URL of a page that scan() lists as not archived? Reads one bundle.json instead of the whole tree."""
+    parts = url.split("/")
+    if len(parts) != 5 or parts[0] or parts[1] != "pub" or parts[4]:
+        return False
+    agent, name = parts[2], parts[3]
+    if agent.startswith(".") or not _safe(agent) or not _safe(name):
+        return False
+    a = FLEET_PUB / agent
+    b = a / name
+    if a.is_symlink() or b.is_symlink() or not b.is_dir():
+        return False
+    bj = _read_json(b / "bundle.json")
+    return bool(bj.get("current")) and not bj.get("archived")
+
+
 def epoch_of(iso: str | None) -> float:
     try:
         return datetime.fromisoformat((iso or "").replace("Z", "+00:00")).timestamp()
