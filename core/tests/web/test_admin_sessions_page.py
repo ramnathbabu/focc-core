@@ -1,5 +1,6 @@
 """Sessions page (/admin/sessions), its JSON twin and the enable/disable control."""
 import json
+import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
@@ -230,6 +231,17 @@ def test_a_leaked_token_can_be_revoked_while_the_bus_is_down(env):
     env.bus.down = True
     assert c.post("/api/admin/agents/team/bot/revoke", json={}).status_code == 200
     assert env.auth.agent_get("team/bot").status == "revoked"
+
+
+@pytest.mark.parametrize("path", ["/admin/sessions", "/settings", "/pub/"])
+def test_the_csrf_value_cannot_end_the_inline_script(env, path):
+    """Today's token is urlsafe; this holds for any other alphabet too."""
+    c, hostile = login(env, "olive"), "</script><b>x\""
+    with sqlite3.connect(env.auth.path) as db:
+        db.execute("UPDATE sessions SET csrf=?", (hostile,))
+    page = c.get(path).text
+    literal = page.split("const csrf=", 1)[1].split(";\n", 1)[0]
+    assert hostile not in page and "<" not in literal and json.loads(literal) == hostile
 
 
 def test_hostile_handles_stay_inside_their_attribute(env):

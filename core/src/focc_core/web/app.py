@@ -813,7 +813,7 @@ document.getElementById('mk').onsubmit=async ev=>{ev.preventDefault();
  document.getElementById('tv').value=d.token;
  document.getElementById('cp').onclick=()=>navigator.clipboard.writeText(d.token)};
 document.querySelectorAll('[data-revoke]').forEach(b=>b.onclick=async()=>{const [ok]=await post('/api/me/tokens/'+b.dataset.revoke+'/revoke');if(ok)location.reload()});
-</script>""" % json.dumps(request.state.session.csrf)
+</script>""" % admin_bus._js(request.state.session.csrf)
         body = (f"<h2>Personal tokens</h2><p>A personal token proves to a command-line tool who you are. It opens "
                 f"<code>/api/whoami</code> and nothing else: it cannot read or answer anything on the Desk.</p>"
                 f"<table><tr><th>label<th>created<th>expires<th>last used<th></tr>{trows}</table>"

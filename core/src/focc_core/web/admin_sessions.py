@@ -2,11 +2,10 @@
 Metadata only, never a message body."""
 from __future__ import annotations
 
-import json
 from datetime import datetime, timezone
 
 from focc_core.web import admin_bus
-from focc_core.web.admin_bus import CSS, _e, _list, _table
+from focc_core.web.admin_bus import CSS, _e, _js, _list, _table
 
 
 def _iso(t: float | None) -> str | None:
@@ -108,4 +107,4 @@ def render(data: dict, org: str, me: str, csrf: str) -> str:
             f"A protected agent is a coordinator or the Desk's own sender: revoke one with the CLI (<code>focc-core agent-revoke</code>). "
             f"Message bodies are never shown.</p>{note}<p id=msg class=err role=alert hidden></p>"
             f"<h2>Agents</h2>{table('agent')}<h2>People</h2>{table('person')}<h2>Groups</h2>{groups}"
-            f"{_SCRIPT % json.dumps(csrf)}</body></html>")
+            f"{_SCRIPT % _js(csrf)}</body></html>")
