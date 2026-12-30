@@ -34,7 +34,7 @@ from focc_core.bus import asks as asks_mod
 from focc_core.pub_desk import PREVIEW_CSP, PubDesk, PubDeskError
 from focc_core.webhooks import WebhookService
 from focc_core.config import Settings
-from focc_core.web import admin_bus, admin_noise, admin_sessions, pub_lib
+from focc_core.web import admin_bus, admin_noise, admin_sessions, pub_index, pub_lib
 from focc_core.web.desk_client import BusDesk, DeskError, export_cards
 from focc_core.web.push import PushStore
 
@@ -824,17 +824,35 @@ document.querySelectorAll('[data-revoke]').forEach(b=>b.onclick=async()=>{const 
             rows = [r for r in rows if u.may_view(r["url"])]
         return rows
 
-    def _pub_index_html(request: Request) -> str:
-        rows = _rows(request)
-        items = "".join(
-            f'<li><a href="{html.escape(r["url"])}">{html.escape(r["title"] or r["bundle"])}</a> '
-            f'<small>{html.escape(r["agent_dir"])} / {html.escape(str(r.get("shelf") or ""))}</small></li>'
-            for r in rows) or "<li>Nothing published yet.</li>"
+    def _pub_index_html(request: Request, q: str, archived: bool, scratch: bool) -> str:
         u = user_of(request)
-        desk_link = "" if (u is not None and u.is_viewer) else "<p><a href=/desk>Desk</a></p>"
-        return (f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
-                f"<title>Pages - {html.escape(s.org.name)}</title><body style='font-family:system-ui;max-width:48rem;margin:2rem auto;padding:0 1rem'>"
-                f"{desk_link}<h1>Published pages</h1><ul>{items}</ul></body>")
+        may_star = u is not None and not u.is_viewer         # a viewer's session cannot write anything (404 at the gate)
+        stars = auth.stars(u.handle) if may_star else set()
+        q = q.strip()[:200]
+        data = pub_index.build(_rows(request, "archived,scratch"), stars=stars, q=q, archived=archived, scratch=scratch)
+        return pub_index.render(data, s.org.name, stars=stars, q=q, archived=archived, scratch=scratch,
+                                csrf=request.state.session.csrf if may_star else None, desk_link=u is None or not u.is_viewer)
+
+    @app.post("/api/pub/{action}")
+    async def pub_star(request: Request, action: str):
+        """Star or unstar a page for the signed-in person. A page they cannot see answers like one that does not exist."""
+        u = user_of(request)
+        if u is None or action not in ("star", "unstar"):
+            return JSONResponse({"error": "not found"}, status_code=404, headers=NO_CACHE)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        url = body.get("url") if isinstance(body, dict) else None
+        if not isinstance(url, str) or not url:
+            return JSONResponse({"error": "body must be {\"url\": \"/pub/<agent>/<bundle>/\"}"}, status_code=400, headers=NO_CACHE)
+        if action == "star":
+            if (u.is_viewer and not u.may_view(url)) or not pub_lib.is_current(url):
+                return JSONResponse({"error": "no such page"}, status_code=404, headers=NO_CACHE)
+            auth.star(u.handle, url)
+        elif url in auth.stars(u.handle):                    # also when the page is gone or archived by now
+            auth.unstar(u.handle, url)
+        return JSONResponse({"ok": True, "starred": action == "star"}, headers=NO_CACHE)
 
     @app.get("/pub/index.json")
     def pub_index_json(request: Request, include: str = ""):
@@ -842,8 +860,8 @@ document.querySelectorAll('[data-revoke]').forEach(b=>b.onclick=async()=>{const 
 
     @app.get("/pub")
     @app.get("/pub/")
-    def pub_index(request: Request):
-        return HTMLResponse(_pub_index_html(request), headers=NO_CACHE)
+    def pub_index_page(request: Request, q: str = "", archived: str = "", scratch: str = ""):
+        return HTMLResponse(_pub_index_html(request, q, archived == "1", scratch == "1"), headers=NO_CACHE)
 
     def _respond(agent: str, bundle: str, rest: str):
         hit = pub_lib.locate(agent, bundle, rest)
