@@ -2519,6 +2519,20 @@ def desk_observe_traffic(request: Request, since: str | None = None, handle: str
         c.close()
 
 
+@app.get("/desk/observe/activity")
+def desk_observe_activity(request: Request, days: int = observe_mod.ACTIVITY_DAYS[0], venture: str | None = None,
+                          include_admin: bool = False):
+    """The Desk sets include_admin only for an admin."""
+    _desk_guard(request)
+    c = _conn()
+    try:
+        return observe_mod.activity(c, days, venture, include_admin=include_admin)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        c.close()
+
+
 @app.get("/desk/observe/noise")
 def desk_observe_noise(request: Request, days: int = observe_mod.NOISE_DEFAULT_DAYS):
     _desk_guard(request)

@@ -5,11 +5,14 @@ import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
-from focc_core.bus import directory
+from focc_core import desk_people
+from focc_core.bus import asks as asks_mod, directory
 from focc_core.bus.mailbox import WAKES_SQL
 
 TRAFFIC_DEFAULT_LIMIT = 50
 TRAFFIC_MAX_LIMIT = 200
+ACTIVITY_DAYS = (30, 90)
+ACTIVITY_SERIES = ("messages", "cards_filed", "cards_answered", "decisions")
 NOISE_DEFAULT_DAYS = 7
 NOISE_MAX_DAYS = 30
 NOISE_TOP = 10
@@ -132,3 +135,49 @@ def noise(conn: sqlite3.Connection, days: int = NOISE_DEFAULT_DAYS, now: datetim
         "ORDER BY n DESC, m.created DESC, m.id LIMIT ?", (*window, NOISE_TOP))]
     return {"days": dates, "agents": agents, "noisy_senders": senders[:NOISE_TOP], "wide_broadcasts": wide,
             "thresholds": {"sent_per_day": NOISY_SENT_PER_DAY, "broadcast_recipients": WIDE_BROADCAST_RECIPIENTS}}
+
+
+def activity(conn: sqlite3.Connection, days: int = ACTIVITY_DAYS[0], venture: str | None = None, now: datetime | None = None,
+             *, include_admin: bool = False, people: set[str] | None = None) -> dict:
+    """Messages, Desk cards filed, cards answered and decisions per UTC day (oldest first, empty days are zeros), each split
+    into human and agent.
+
+    Human = the handle is a person's (a user of this instance, disabled ones included); every other handle counts as agent,
+    also one that nobody registered. messages and cards_filed go by the sender, cards_answered by who FILED the answered card,
+    decisions by who ANSWERED it; so the last two have the same totals. Only cards in state `answered` count (a dropped card
+    records no time and no person). `venture` filters the card series; a message carries no venture, so messages are never
+    filtered (messages_filtered says so). Admin cards and their ventures are left out unless include_admin, as on the Desk.
+    No message body, card text or subject is read."""
+    if isinstance(days, bool) or days not in ACTIVITY_DAYS:
+        raise ValueError("days must be " + " or ".join(map(str, ACTIVITY_DAYS)))
+    human = desk_people.person_handles() if people is None else people
+    venture = (venture or "").strip().lower() or None
+    today = _now(now).astimezone(timezone.utc).date()
+    dates = [(today - timedelta(days=i)).isoformat() for i in range(days - 1, -1, -1)]
+    window = (dates[0], (today + timedelta(days=1)).isoformat())
+    series = {name: {d: {"human": 0, "agent": 0} for d in dates} for name in ACTIVITY_SERIES}
+
+    def add(name: str, rows) -> None:
+        for r in rows:
+            if r["d"] in series[name]:
+                series[name][r["d"]]["human" if r["h"] in human else "agent"] += r["n"]
+
+    add("messages", conn.execute("SELECT from_handle AS h, substr(created,1,10) AS d, COUNT(*) AS n FROM messages "
+                                 "WHERE created >= ? AND created < ? GROUP BY h, d", window))
+    seen, args = ["1=1"], []
+    if not include_admin:
+        seen.append("COALESCE(json_extract(data,'$.class'), ?) <> 'admin'"); args.append(asks_mod.DEFAULT_CLASS)
+    ventures = [r["venture"] for r in conn.execute(
+        f"SELECT DISTINCT venture FROM asks WHERE {seen[0] if include_admin else seen[1]} ORDER BY venture", args)]
+    if venture:
+        seen.append("venture = ?"); args.append(venture)
+    where = " AND ".join(seen)
+    add("cards_filed", conn.execute(f"SELECT from_handle AS h, substr(created_at,1,10) AS d, COUNT(*) AS n FROM asks "
+                                    f"WHERE {where} AND created_at >= ? AND created_at < ? GROUP BY h, d", (*args, *window)))
+    at = "json_extract(data,'$.answer.answered_at')"
+    for name, who in (("cards_answered", "from_handle"), ("decisions", "json_extract(data,'$.answer.actor')")):
+        add(name, conn.execute(f"SELECT {who} AS h, substr({at},1,10) AS d, COUNT(*) AS n FROM asks "
+                               f"WHERE {where} AND state='answered' AND {at} >= ? AND {at} < ? GROUP BY h, d", (*args, *window)))
+    return {"days": dates, "venture": venture, "ventures": ventures, "messages_filtered": False, "decisions_counted": "answered",
+            "series": {k: [{"date": d, **v[d]} for d in dates] for k, v in series.items()},
+            "totals": {k: {c: sum(x[c] for x in v.values()) for c in ("human", "agent")} for k, v in series.items()}}

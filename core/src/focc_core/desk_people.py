@@ -14,8 +14,13 @@ from focc_core.config import Settings, get_settings
 ANSWERING_ROLES = ("admin", "core")
 
 
-def users(s: Settings | None = None) -> list[dict]:
-    """Active users, oldest first: [{handle, name, role}]."""
+def person_handles(s: Settings | None = None) -> set[str]:
+    """Every person's handle, disabled ones included: who counts as human when looking back in time."""
+    return {u["handle"] for u in users(s, active_only=False)}
+
+
+def users(s: Settings | None = None, active_only: bool = True) -> list[dict]:
+    """Active users (or all of them), oldest first: [{handle, name, role}]."""
     s = s or get_settings()
     db = Path(s.paths.data_root) / "auth.db"
     if not db.is_file():
@@ -24,8 +29,8 @@ def users(s: Settings | None = None) -> list[dict]:
         c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
         c.row_factory = sqlite3.Row
         try:
-            rows = c.execute("SELECT handle, display_name, role FROM users WHERE status='active' "
-                             "ORDER BY created_at, handle").fetchall()
+            rows = c.execute("SELECT handle, display_name, role FROM users " + ("WHERE status='active' " if active_only else "")
+                             + "ORDER BY created_at, handle").fetchall()
         finally:
             c.close()
     except sqlite3.Error:

@@ -34,7 +34,7 @@ from focc_core.bus import asks as asks_mod
 from focc_core.pub_desk import PREVIEW_CSP, PubDesk, PubDeskError
 from focc_core.webhooks import WebhookService
 from focc_core.config import Settings
-from focc_core.web import admin_bus, admin_noise, admin_sessions, pub_index, pub_lib
+from focc_core.web import activity, admin_bus, admin_noise, admin_sessions, pub_index, pub_lib
 from focc_core.web.desk_client import BusDesk, DeskError, export_cards
 from focc_core.web.push import PushStore
 
@@ -370,6 +370,27 @@ def create_app(s: Settings, *, desk=None, auth: AuthStore | None = None, push: P
             return JSONResponse(desk.presence_get(), headers=NO_CACHE)
         except DeskError as e:
             return JSONResponse({"error": e.detail}, status_code=e.status, headers=NO_CACHE)
+
+    # ---- activity charts: admin and core people (a viewer gets 404 at the gate) and read-only tokens, like /api/desk.json.
+    # Only an admin's numbers include admin cards.
+    def _activity(request: Request, days: str, venture: str) -> dict | None:
+        u = user_of(request)
+        n = activity.parse_days(days)
+        return None if n is None else activity.collect(bus, n, venture, include_admin=bool(u and u.is_admin))
+
+    @app.get("/api/activity.json")
+    def activity_json(request: Request, days: str = str(activity.DAYS[0]), venture: str = ""):
+        data = _activity(request, days, venture)
+        if data is None:
+            return JSONResponse({"error": activity.BAD_DAYS}, status_code=400, headers=NO_CACHE)
+        return JSONResponse(data, headers=NO_CACHE)
+
+    @app.get("/activity", response_class=HTMLResponse)
+    def activity_page(request: Request, days: str = str(activity.DAYS[0]), venture: str = ""):
+        data = _activity(request, days, venture)
+        if data is None:
+            return HTMLResponse(activity.BAD_DAYS, status_code=400, headers=NO_CACHE)
+        return HTMLResponse(activity.render(data, s.org.name, int(days)), headers=NO_CACHE)
 
     @app.post("/api/presence")
     async def presence_set(request: Request):
