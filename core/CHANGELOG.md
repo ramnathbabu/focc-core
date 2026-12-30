@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.9.10
+
+Admin visibility and the page library: sessions, noise and activity pages, pub shelves and stars.
+
 - Desk: the CSRF value in the inline scripts of `/settings`, `/admin/sessions` and `/pub/` goes through one helper that escapes `<`. Hardening only: today's token cannot contain it.
 - Desk: new page `/activity` (JSON twin `GET /api/activity.json?days=30|90&venture=`) for every signed-in admin and core user: messages, Desk cards filed, cards answered and decisions per UTC day, split into people and agents, as inline SVG charts with a totals table and the numbers per day. Cards can be filtered by venture; messages carry none, so they are never filtered (`messages_filtered: false`). Admin cards and their ventures are counted only for admins. The message counts are for the whole instance and labelled "all traffic". No message bodies or card text, no external assets. New indexes on `asks` (`created_at`, and `state` with `updated_at`) keep the card counts from reading every card; they are created when the bus starts.
 - Bus: new Desk-only route `GET /desk/observe/activity`.
