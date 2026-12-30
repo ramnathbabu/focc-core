@@ -22,8 +22,9 @@ def _card(conn, frm, ago=0, by=None, answered=0, state="answered", **kw):
     rec, _ = asks.create(conn, frm, {**GOOD, "problem": BODY + " needs an answer", **kw})
     if by:
         rec["answer"] = {"option": "A", "comment": BODY, "answered_at": (NOW - timedelta(days=answered)).isoformat(timespec="seconds"), "actor": by}
-    conn.execute("UPDATE asks SET created_at=?, state=?, data=? WHERE ask_id=?",
-                 ((NOW - timedelta(days=ago)).isoformat(timespec="seconds"), state if by else "open", json.dumps(rec), rec["ask_id"]))
+    filed, touched = ((NOW - timedelta(days=d)).isoformat(timespec="seconds") for d in (ago, answered if by else ago))
+    conn.execute("UPDATE asks SET created_at=?, updated_at=?, state=?, data=? WHERE ask_id=?",
+                 (filed, touched, state if by else "open", json.dumps(rec), rec["ask_id"]))
     conn.commit()
 
 
@@ -93,6 +94,22 @@ def test_admin_cards_and_their_venture_are_for_admins_only(world):
     assert both(a, "cards_filed") == (1, 4) and day(a, "decisions", 3) == (1, 0) and day(d, "decisions", 3) == (0, 0)
     asked = act(world, venture="secret-deal")
     assert both(asked, "cards_filed") == (0, 0) and "secret-deal" not in asked["ventures"]       # same answer as an unknown venture
+
+
+def test_counts_are_read_through_the_indexes(world):
+    seen = []
+    world.set_trace_callback(seen.append)
+    act(world)
+    world.set_trace_callback(None)
+    plans = [" | ".join(r["detail"] for r in world.execute("EXPLAIN QUERY PLAN " + q)) for q in seen if "COUNT(*)" in q]
+    want = ["idx_messages_created", "idx_asks_created", "idx_asks_state_updated", "idx_asks_state_updated"]
+    assert len(plans) == 4 and all(i in p and "SCAN" not in p for i, p in zip(want, plans)), plans
+
+
+def test_a_card_touched_after_its_answer_still_counts_on_the_day_of_the_answer(world):
+    before = act(world)
+    world.execute("UPDATE asks SET updated_at=? WHERE state='answered'", (NOW.isoformat(timespec="seconds"),))
+    assert act(world) == before
 
 
 def test_activity_never_returns_bodies(world):

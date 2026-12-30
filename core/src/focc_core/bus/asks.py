@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS asks (
 );
 CREATE INDEX IF NOT EXISTS idx_asks_state ON asks(state);
 CREATE INDEX IF NOT EXISTS idx_asks_from ON asks(from_handle);
+CREATE INDEX IF NOT EXISTS idx_asks_created ON asks(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_asks_state_updated ON asks(state, updated_at);
 CREATE TABLE IF NOT EXISTS desk_kv (
   k TEXT PRIMARY KEY,
   v TEXT NOT NULL
