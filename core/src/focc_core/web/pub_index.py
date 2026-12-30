@@ -2,11 +2,10 @@
 the star buttons. The caller passes only rows this person may see; nothing here widens that."""
 from __future__ import annotations
 
-import json
 from urllib.parse import urlencode
 
 from focc_core.web import pub_lib
-from focc_core.web.admin_bus import CSS, _e
+from focc_core.web.admin_bus import CSS, _e, _js
 
 RECENT = 10
 UNSORTED = "unsorted"
@@ -116,7 +115,7 @@ def render(data: dict, org: str, *, stars: set[str] = frozenset(), q: str = "", 
     empty = "<p>Nothing published yet.</p>" if not data["total"] else ""
     lists = (section("Starred", data["starred"]) + section("Recently changed", data["recent"])
              + "".join(section(k.capitalize(), v) for k, v in data["shelves"]) + section("Archived", data["archived"], " class=old"))
-    script = _LIVE + (_STAR % json.dumps(csrf).replace("<", "\\u003c") if csrf is not None else "")
+    script = _LIVE + (_STAR % _js(csrf) if csrf is not None else "")
     return (f"<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
             f"<meta name=color-scheme content='light dark'><title>Pages - {_e(org)}</title><style>{CSS}{_STYLE}</style><body>"
             f"{'<p><a href=/desk>Desk</a></p>' if desk_link else ''}<h1>Published pages</h1>"

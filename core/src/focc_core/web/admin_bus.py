@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import html
+import json
 from datetime import datetime, timezone
 
 from focc_core.agent_api import ToolError
@@ -44,6 +45,11 @@ def collect(auth, bus, with_traffic: bool = True) -> dict:
     messages = [{k: m.get(k) for k in _MSG_KEYS} for m in traffic][:TRAFFIC_LIMIT]
     return {"agents": agents, "groups": [{"name": g, "members": sorted(m)} for g, m in sorted(groups.items())],
             "people": people, "messages": messages, "bus_error": err}
+
+
+def _js(v) -> str:
+    """A value as a JavaScript literal for an inline script: JSON, with "<" escaped so that it cannot end the script element."""
+    return json.dumps(v).replace("<", "\\u003c")
 
 
 def _e(v) -> str:
