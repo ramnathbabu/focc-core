@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Pages: bundles may include Markdown (`.md`) and plain-text (`.txt`) files next to the HTML, so a manual can ship as both `manual.html` and `manual.md` for people and agents. They get the same secret, public-IP and tenant scans as HTML, are served as `text/markdown` / `text/plain` with `nosniff`, and are never counted as pages.
+
 ## 0.9.10
 
 Admin visibility and the page library: sessions, noise and activity pages, pub shelves and stars.

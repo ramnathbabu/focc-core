@@ -644,3 +644,23 @@ def test_freshness_nudges_owner_once_a_week_not_cos(gw):
     assert job.process_freshness(TODAY + _dt.timedelta(days=3), sp) == 0   # inside the week
     assert job.process_freshness(TODAY + _dt.timedelta(days=8), sp) == 1
     assert json.loads(sp.read_text())["needs_recheck"][f"{AD}/svc"]["owner"] == H
+
+
+def test_markdown_and_text_files_are_allowed_and_are_not_pages(gw):
+    files = {"index.html": page("Home"), "manual.md": "# Manual\n\nSteps.\n", "notes.txt": "plain notes\n"}
+    j = gw.stage(body(files=files)).json()
+    assert j["checks"]["static"] == "pass", j["findings"]
+    assert j["pages"] == 1
+
+
+@pytest.mark.parametrize("name", ["manual.md", "notes.txt"])
+def test_secret_in_markdown_or_text_is_flagged_like_html(gw, name):
+    fake = 'api_' + 'key = "abcdefghijklmnopqrstuvwx"\n'
+    j = gw.stage(body(files={"index.html": page("Home"), name: fake})).json()
+    assert any(f["rule"] == "scan.secret" and f["file"] == name for f in j["findings"]), j["findings"]
+    assert j["state"] == "checks-failed"
+
+
+def test_tenant_and_ip_in_markdown_are_flagged(gw):
+    j = gw.stage(body(files={"index.html": page("Home"), "m.md": "secret-venture host 8.8.8.8\n"})).json()
+    assert {"scan.tenant", "scan.ip"} <= rules(j)
