@@ -47,8 +47,8 @@ MAX_ASSETS = 10
 INDEX = "_index.json"
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,80}$")
 ASSET_EXT = {".css", ".png", ".svg", ".jpg", ".jpeg", ".gif", ".webp", ".js", ".json",
-             ".woff", ".woff2"}
-TEXT_EXT = {".html", ".css", ".js", ".json", ".svg"}
+             ".woff", ".woff2", ".md", ".txt"}
+TEXT_EXT = {".html", ".css", ".js", ".json", ".svg", ".md", ".txt"}
 TITLE_RE = re.compile(r"<title[^>]*>\s*([^<]*?)\s*</title>", re.I | re.S)
 DATA_URI_RE = re.compile(r"data:[a-z0-9.+/-]+;base64,[A-Za-z0-9+/=\s]+", re.I)
 SECRET_RES = [

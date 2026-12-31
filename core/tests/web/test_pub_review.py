@@ -222,3 +222,21 @@ def test_a_different_bundle_or_an_answered_card_is_left_alone(env):
     submit(env, bundle="rep", pages={"index.html": page("Home v3")})
     states = {a["ask_id"]: a["state"] for a in cards(env)}
     assert states[card["ask_id"]] == "answered" and list(states.values()).count("open") == 2
+
+
+def test_markdown_and_text_are_served_with_exact_bytes_and_are_not_pages(env):
+    md = "# Manual\n\nCafé — step 1\n".encode()
+    sid = submit(env, pages={"index.html": page("Home"), "manual.md": md.decode(), "notes.txt": "plain\n"})
+    (card,) = cards(env)
+    c, h = login(env, "olive")
+    assert act(c, h, card["ask_id"], "A").status_code == 200
+    assert pub_v2.status_of(env.pd.root / "subs" / sid)["pages"] == 1
+    base = f"/pub/{pub_v2.pub.agent_dir(H)}/rep/"
+    r = c.get(base + "manual.md")
+    assert r.status_code == 200 and r.headers["content-type"] == "text/markdown; charset=utf-8"
+    assert r.content == md and r.headers["x-content-type-options"] == "nosniff"
+    t = c.get(base + "notes.txt")
+    assert t.headers["content-type"] == "text/plain; charset=utf-8" and t.content == b"plain\n"
+    from focc_core.web import pub_lib
+    folder = pub_v2.status_of(env.pd.root / "subs" / sid)["promoted"]["folder"]
+    assert pub_lib.pages_of(pub_v2.pub.agent_dir(H), "rep", folder) == ["index.html"]
